@@ -3,6 +3,11 @@
  *   galla-display            paint the boot logo (started first thing by inittab)
  *   galla-display bar <n>    progress bar on top of it, n = 0-100 or "fail";
  *                            an "Updating..." label (or "Update failed") sits right above the bar
+ *   galla-display custom     swap in the user's ROMS:/galla/bootlogo.ppm (once the card is mounted)
+ *   galla-display theme      repaint the built-in logo in the saved color scheme (once the card is mounted)
+ *
+ * The first paint happens before the SD card exists, so it is always the original crimson; "theme" then recolors it
+ * from ROMS:/galla/colorscheme, the same file and hue math the launcher uses.
  *
  * The logo is the launcher's look: a 240x240 logical canvas (red/black dithered
  * gradient, 5x7 pixel font) integer-scaled to the panel. To use your own art,
@@ -13,7 +18,9 @@
 #include <linux/fb.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <math.h>
 #include <string.h>
+#include <strings.h>
 #include <sys/ioctl.h>
 #include <sys/mman.h>
 #include <unistd.h>
@@ -27,14 +34,74 @@
 #define LH 240
 #define LOGO_FILE "/usr/share/galla/bootlogo.ppm"
 #define CUSTOM_LOGO "/mnt/ROMS/galla/bootlogo.ppm"   /* Settings > Customisation > Boot logo, once the card is mounted */
+#define THEME_FILE  "/mnt/ROMS/galla/colorscheme"    /* Settings > Customisation > Color scheme */
 
 typedef struct { unsigned char r, g, b; } Rgb;
 
-static const Rgb C_BLACK = { 8, 0, 3 };
-static const Rgb C_WHITE = { 255, 244, 244 };
-static const Rgb C_DIM   = { 216, 168, 172 };
-static const Rgb C_RED   = { 232, 40, 52 };
-static const Rgb C_REDL  = { 255, 112, 120 };
+/* The art is authored in reds; the launcher's color schemes turn the hue of those reds while keeping each color's
+ * brightness. Same table and same math as galla-ui.c / galla-gamemenu.c. */
+static const struct { const char *name; int hue; float sat; } THEMES[] = {
+	{ "Crimson", 0, 1.f },   { "Orange", 28, 1.f },  { "Gold", 48, 1.f },
+	{ "Green", 135, .85f },  { "Teal", 182, .9f },   { "Blue", 223, .9f },
+	{ "Purple", 275, .85f }, { "Pink", 330, .85f },  { "Mono", 0, 0.f },
+};
+#define NTHEME ((int)(sizeof(THEMES) / sizeof(*THEMES)))
+static int theme;                                  /* index into THEMES; 0 = original crimson */
+
+static Rgb C_BLACK, C_WHITE, C_DIM, C_RED, C_REDL;
+static Rgb ramp[6];                                /* background gradient, dark to bright */
+
+static float clampf(float v, float lo, float hi) { return v < lo ? lo : v > hi ? hi : v; }
+
+static Rgb tint(Rgb c)
+{
+	float r = c.r, g = c.g, b = c.b, v[3];
+	float hi = fmaxf(r, fmaxf(g, b)), lo = fminf(r, fminf(g, b)), d = hi - lo;
+	float h = d <= 0 ? 0 : hi == r ? 60 * (g - b) / d : hi == g ? 120 + 60 * (b - r) / d : 240 + 60 * (r - g) / d;
+	float want = .299f * r + .587f * g + .114f * b, got;
+
+	if (!theme) return c;
+	h = fmodf(h + THEMES[theme].hue + 720, 360);
+	d *= THEMES[theme].sat;
+	for (int i = 0; i < 3; i++) {                  /* HSV -> RGB */
+		float k = fmodf((i == 0 ? 5 : i == 1 ? 3 : 1) + h / 60, 6);
+		v[i] = hi - d * clampf(fminf(k, 4 - k), 0, 1);
+	}
+	got = .299f * v[0] + .587f * v[1] + .114f * v[2];
+	for (int i = 0; i < 3; i++) {                  /* match the original brightness */
+		if (got > want) v[i] *= want / got;
+		else if (got < 255) v[i] += (255 - v[i]) * (want - got) / (255 - got);
+	}
+	return (Rgb){ (unsigned char)(v[0] + .5f), (unsigned char)(v[1] + .5f), (unsigned char)(v[2] + .5f) };
+}
+
+/* pick the scheme by name (NULL or unknown = Crimson) and derive every color from the crimson originals */
+static void set_theme(const char *name)
+{
+	static const Rgb base[6] = {
+		{ 6, 0, 2 }, { 24, 2, 7 }, { 46, 4, 12 }, { 76, 8, 18 }, { 112, 12, 26 }, { 150, 18, 34 },
+	};
+	theme = 0;
+	for (int i = 0; name && i < NTHEME; i++)
+		if (!strcasecmp(name, THEMES[i].name)) theme = i;
+	C_BLACK = tint((Rgb){ 8, 0, 3 });       C_WHITE = tint((Rgb){ 255, 244, 244 });
+	C_DIM   = tint((Rgb){ 216, 168, 172 }); C_RED   = tint((Rgb){ 232, 40, 52 });
+	C_REDL  = tint((Rgb){ 255, 112, 120 });
+	for (int i = 0; i < 6; i++) ramp[i] = tint(base[i]);
+}
+
+/* the scheme saved by the launcher, readable once ROMS is mounted; before that it is Crimson */
+static void load_theme(void)
+{
+	char v[32] = "";
+	FILE *f = fopen(THEME_FILE, "r");
+	if (f) {
+		if (!fgets(v, sizeof(v), f)) v[0] = 0;
+		fclose(f);
+	}
+	v[strcspn(v, "\r\n")] = 0;
+	set_theme(v);
+}
 
 /* ------------------------------------------------------------ logo art */
 
@@ -72,12 +139,9 @@ static void text(const char *s, int sc, int x, int y, Rgb c, int bold)
 	}
 }
 
-/* same black-to-red ordered-dithered diagonal gradient as the launcher */
+/* same black-to-accent ordered-dithered diagonal gradient as the launcher */
 static void draw_background(void)
 {
-	static const Rgb ramp[6] = {
-		{ 6, 0, 2 }, { 24, 2, 7 }, { 46, 4, 12 }, { 76, 8, 18 }, { 112, 12, 26 }, { 150, 18, 34 },
-	};
 	static const int bayer[4][4] = { { 0, 8, 2, 10 }, { 12, 4, 14, 6 }, { 3, 11, 1, 9 }, { 15, 7, 13, 5 } };
 	for (int y = 0; y < LH; y++)
 		for (int x = 0; x < LW; x++) {
@@ -229,14 +293,19 @@ static void blit(struct fbi *f, const Rgb *src, int sw, int sh)
 	free(row);
 }
 
-static int logo(int custom)
+static int logo(int mode)       /* 0 built-in, 1 custom picture, 2 built-in recolored to the saved scheme */
 {
+	int custom = mode == 1;
 	struct fbi f;
 	Rgb *img = NULL;
 	int w = LW, h = LH;
 
 	/* custom: swap in the user's picture; if it is missing or not a valid PPM keep whatever is on screen */
 	if (custom && !(img = load_ppm(CUSTOM_LOGO, &w, &h))) return 0;
+	if (mode == 2) {
+		load_theme();
+		if (!theme) return 0;                                 /* Crimson is already on screen */
+	}
 	if (fb_open(&f, 1000) < 0) { free(img); return -1; }      /* up to ~20s for the display driver */
 	if (f.var.bits_per_pixel != 32) {
 		free(img);
@@ -247,6 +316,7 @@ static int logo(int custom)
 	}
 	quiet_console();
 	if (!custom) img = load_ppm(LOGO_FILE, &w, &h);
+	if (mode == 2 && img) { free(img); fb_close(&f); return 0; }   /* a shipped picture is fixed art: leave it as it is */
 	if (!img) { draw_logo(); img = canvas; w = LW; h = LH; }
 	blit(&f, img, w, h);
 	if (img != canvas) free(img);
@@ -270,7 +340,7 @@ static void fb_text(struct fbi *f, const char *s, int sc, int x, int y, Rgb c)
 
 /* centred label on a dark plate just above the bar (bar_top = top edge of the bar's backing).
  * The plate always has the width of the longest label so a redraw fully covers the previous text. */
-static void bar_label(struct fbi *f, const char *msg, int bar_top)
+static void bar_label(struct fbi *f, const char *msg, int bar_top, Rgb plate)
 {
 	static const char *const longest = "Update failed";
 	int xres = (int)f->var.xres, yres = (int)f->var.yres;
@@ -282,7 +352,7 @@ static void bar_label(struct fbi *f, const char *msg, int bar_top)
 	int px = (xres - pw) / 2, py = bar_top - gap - ph;
 	if (py < 0) return;
 
-	put_rect(f, px, py, pw, ph, 0x20, 0x00, 0x06);
+	put_rect(f, px, py, pw, ph, plate.r, plate.g, plate.b);
 	fb_text(f, msg, sc, (xres - text_w(msg, sc, 0)) / 2, py + pad, C_WHITE);
 }
 
@@ -301,11 +371,13 @@ static int bar(const char *arg)
 	int w = (int)f.var.xres / 2, h = (int)f.var.yres / 40, bw = 2;
 	if (h < 8) h = 8;
 	int x = ((int)f.var.xres - w) / 2, y = (int)f.var.yres * 5 / 6 - h / 2;
-	put_rect(&f, x - bw - 2, y - bw - 2, w + 2 * (bw + 2), h + 2 * (bw + 2), 0x20, 0x00, 0x06);
-	bar_label(&f, fail ? "Update failed" : "Updating...", y - bw - 2);
-	put_rect(&f, x, y, w, h, 0x4a, 0x08, 0x12);
-	if (fail) put_rect(&f, x, y, w, h, 0xff, 0x70, 0x78);
-	else put_rect(&f, x, y, w * pct / 100, h, 0xe8, 0x28, 0x34);
+	load_theme();
+	Rgb plate = tint((Rgb){ 0x20, 0x00, 0x06 }), track = tint((Rgb){ 0x4a, 0x08, 0x12 });
+	put_rect(&f, x - bw - 2, y - bw - 2, w + 2 * (bw + 2), h + 2 * (bw + 2), plate.r, plate.g, plate.b);
+	bar_label(&f, fail ? "Update failed" : "Updating...", y - bw - 2, plate);
+	put_rect(&f, x, y, w, h, track.r, track.g, track.b);
+	if (fail) put_rect(&f, x, y, w, h, C_REDL.r, C_REDL.g, C_REDL.b);
+	else put_rect(&f, x, y, w * pct / 100, h, C_RED.r, C_RED.g, C_RED.b);
 	fb_close(&f);
 	return 0;
 }
@@ -316,6 +388,7 @@ int main(int argc, char **argv)
 {
 	FILE *o = fopen(argc > 1 ? argv[1] : "logo.ppm", "wb");
 	if (!o) return 1;
+	set_theme(argc > 2 ? argv[2] : NULL);                      /* optional scheme name, e.g. Blue */
 	draw_logo();
 	fprintf(o, "P6\n%d %d\n255\n", LW * 3, LH * 3);
 	for (int y = 0; y < LH * 3; y++)
@@ -327,8 +400,9 @@ int main(int argc, char **argv)
 #else
 int main(int argc, char **argv)
 {
+	set_theme(NULL);                                           /* Crimson until the card is mounted */
 	if (argc >= 3 && !strcmp(argv[1], "bar"))
 		return bar(argv[2]);
-	return logo(argc >= 2 && !strcmp(argv[1], "custom")) < 0;
+	return logo(argc >= 2 && !strcmp(argv[1], "custom") ? 1 : argc >= 2 && !strcmp(argv[1], "theme") ? 2 : 0) < 0;
 }
 #endif
