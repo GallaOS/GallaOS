@@ -105,7 +105,7 @@ esac
 exit 0
 FK
 chmod +x "$tmp/fake"
-export GALLA_POWER_SCRIPT="$tmp/fake" FAKE_LOG="$tmp/calls" FAKE_BUSY="$tmp/busy" FAKE_SOFT="$tmp/soft" GALLA_POWER_MODE_FILE="$tmp/mode"
+export GALLA_POWER_SCRIPT="$tmp/fake" FAKE_LOG="$tmp/calls" FAKE_BUSY="$tmp/busy" FAKE_SOFT="$tmp/soft" GALLA_POWER_MODE_FILE="$tmp/mode" GALLA_POWER_IDLE_FILE="$tmp/idle" GALLA_POWER_IDLE_MIN=1
 cat >"$tmp/key.py" <<'PY'
 import struct, sys, time
 f = open(sys.argv[1], "wb", buffering=0)
@@ -114,7 +114,7 @@ for tok in sys.argv[2:]:
     code, val = {"P": (116, 1), "R": (116, 0), "O": (30, 1)}[tok]     # P/R power press/release, O = some other key
     f.write(struct.pack("llHHi", 0, 0, 1, code, val)); f.write(struct.pack("llHHi", 0, 0, 0, 0, 0))
 PY
-start() { rm -f "$FAKE_LOG" "$FAKE_BUSY" "$FAKE_SOFT" "$tmp/mode" "$tmp/fifo"; mkfifo "$tmp/fifo"
+start() { rm -f "$FAKE_LOG" "$FAKE_BUSY" "$FAKE_SOFT" "$tmp/mode" "$tmp/idle" "$tmp/fifo"; mkfifo "$tmp/fifo"
 	"$tmp/galla-power" -t "$tmp/fifo" 2>"$tmp/pwr.err" & pw=$!; echo $pw >>"$tmp/pids"; sleep 0.3; }
 calls() { tr '\n' ' ' <"$FAKE_LOG" 2>/dev/null | sed 's/ $//'; }
 
@@ -146,6 +146,46 @@ start; echo Off >"$tmp/mode"; python3 "$tmp/key.py" "$tmp/fifo" P R w1
 check "powerbtn=Off: ignored" "[ ! -s \"$FAKE_LOG\" ]"
 echo Sleep >"$tmp/mode"; python3 "$tmp/key.py" "$tmp/fifo" P R w2
 check "powerbtn=Sleep: works again without a restart" "[ \"\$(calls)\" = 'pre deep post' ]"
+kill $pw 2>/dev/null; wait $pw 2>/dev/null
+
+echo "== galla-power, auto-sleep after idle"
+# a daemon started with ROMS:/galla/autosleep already holding $1 seconds (start clears the files, so it is written after)
+start_idle() { m=""; [ -n "$2" ] && m=$(cat "$tmp/mode"); start; kill $pw 2>/dev/null; wait $pw 2>/dev/null
+	echo "$1" >"$tmp/idle"; [ -n "$m" ] && echo "$m" >"$tmp/mode"
+	rm -f "$FAKE_LOG" "$tmp/fifo"; mkfifo "$tmp/fifo"
+	"$tmp/galla-power" -t "$tmp/fifo" 2>"$tmp/pwr.err" & pw=$!; echo $pw >>"$tmp/pids"; sleep 0.3; }
+start; python3 "$tmp/key.py" "$tmp/fifo" w2.5
+check "no autosleep file: never sleeps by itself" "[ ! -s \"$FAKE_LOG\" ]"
+echo 0 >"$tmp/idle"; python3 "$tmp/key.py" "$tmp/fifo" O R w11
+check "autosleep=0: never sleeps by itself" "[ ! -s \"$FAKE_LOG\" ]"
+kill $pw 2>/dev/null; wait $pw 2>/dev/null
+
+start_idle 2
+python3 "$tmp/key.py" "$tmp/fifo" w1.2
+check "idle for less than the time: awake" "[ ! -s \"$FAKE_LOG\" ]"
+python3 "$tmp/key.py" "$tmp/fifo" w1.5
+check "idle for the full time: pre, deep, post" "[ \"\$(calls)\" = 'pre deep post' ]"
+python3 "$tmp/key.py" "$tmp/fifo" w1.2
+check "the timer starts again from the wake, not at once" "[ \"\$(calls)\" = 'pre deep post' ]"
+python3 "$tmp/key.py" "$tmp/fifo" w1.5
+check "and sleeps again after another idle period" "[ \"\$(calls)\" = 'pre deep post pre deep post' ]"
+rm -f "$FAKE_LOG"
+python3 "$tmp/key.py" "$tmp/fifo" O R w1.2 O R w1.2 O R w1.2
+check "key presses keep it awake" "[ ! -s \"$FAKE_LOG\" ]"
+python3 "$tmp/key.py" "$tmp/fifo" w2
+check "sleeps once the presses stop" "[ \"\$(calls)\" = 'pre deep post' ]"
+kill $pw 2>/dev/null; wait $pw 2>/dev/null
+
+echo Off >"$tmp/mode"; start_idle 2 keepmode
+python3 "$tmp/key.py" "$tmp/fifo" w3
+check "works with the power button set to Off" "[ \"\$(calls)\" = 'pre deep post' ]"
+kill $pw 2>/dev/null; wait $pw 2>/dev/null
+
+start_idle 2; touch "$FAKE_BUSY"
+python3 "$tmp/key.py" "$tmp/fifo" w2.6
+check "busy (updating): one pre, no deep, timer restarts" "[ \"\$(calls)\" = pre ]"
+python3 "$tmp/key.py" "$tmp/fifo" w2
+check "and it tries again after another idle period" "[ \"\$(calls)\" = 'pre pre' ]"
 kill $pw 2>/dev/null; wait $pw 2>/dev/null
 
 echo; echo "$((n - fail)) of $n passed"

@@ -33,7 +33,7 @@ Controls: D-pad moves, **A** selects/opens, **B** goes back (up one folder when 
 - **Bluetooth:** enable/disable Bluetooth, view paired devices, connect/disconnect, forget devices, and scan/pair new devices.
 - **Scraper:** source (SteamGridDB, Libretro or LaunchBox), SteamGridDB API key, which systems to scrape and a Start scraping button that downloads cover art into `ROMS:/artwork/`; see [Scraper](customization-and-connectivity.md#scraper-artwork).
 - **Emulators:** one row per system with the core it runs; see [Core settings](emulation.md#core-settings).
-- **Power:** **Power button**, Sleep (default) or Off; see [Sleep](customization-and-connectivity.md#sleep-power-button).
+- **Power:** **Power button**, Sleep (default) or Off; **Auto-sleep after idle**, Never (default) or 1 / 2 / 5 / 10 / 15 / 30 minutes; see [Sleep](customization-and-connectivity.md#sleep-power-button).
 - **Storage, Backup:** these sections are present in the frontend navigation; their actual actions depend on the GallaOS system-side implementation.
 - **Check for updates:** see [Updating](getting-started.md#updating).
 
