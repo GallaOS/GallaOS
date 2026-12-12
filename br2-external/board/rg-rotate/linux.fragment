@@ -95,3 +95,6 @@ CONFIG_EXTRA_FIRMWARE_DIR="../../../br2-external/board/rg-rotate/overlay/lib/fir
 # never wait 60 s for a userspace firmware helper
 # CONFIG_FW_LOADER_USER_HELPER is not set
 # CONFIG_FW_LOADER_USER_HELPER_FALLBACK is not set
+
+# Pseudo-terminals, needed for SSH shell sessions
+CONFIG_UNIX98_PTYS=y
