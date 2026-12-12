@@ -168,7 +168,9 @@ list)
 pair)
 	mac_arg "$2"
 	is_yes "$2" Paired || {
-		ctl info "$2" | grep -q '^Device' || ctl --timeout 8 scan on >/dev/null   # BlueZ drops unpaired devices it has not seen lately
+		# BlueZ drops unpaired devices it has not seen lately. An unknown address still prints "Device <mac> not available",
+		# so look for a Name/Alias line (only a device BlueZ really knows has one), not for a line starting with "Device".
+		ctl info "$2" | grep -Eq '^[[:space:]]*(Name|Alias): ' || ctl --timeout 8 scan on >/dev/null
 		ctl --timeout 30 pair "$2" >/dev/null
 	}
 	is_yes "$2" Paired || exit 3
