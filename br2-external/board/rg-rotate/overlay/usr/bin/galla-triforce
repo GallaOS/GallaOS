@@ -141,9 +141,19 @@ done
 DLOG="-C Logger.Options.Verbosity=4 -C Logger.Options.WriteToConsole=True -C Logger.Options.WriteToFile=False"
 for lt in MASTER_LOG BOOT CORE COMMON VIDEO OSREPORT OSREPORT_HLE DISCIO DVDINTERFACE EXPANSIONINTERFACE SERIALINTERFACE \
 	GDB_STUB IOS IOS_FS IOS_DI IOS_NET IOS_SD IOS_SSL IOS_USB IOS_WC24 IOS_WFS IOS_ES TRIFORCE \
-	AMBASEBOARD AMMBCOMMAND AMMEDIABOARD SERIALINTERFACE_AMBB SERIALINTERFACE_JVSIO HOST_GPU DSPHLE; do
+	AMBASEBOARD AMMBCOMMAND AMMEDIABOARD SERIALINTERFACE_AMBB SERIALINTERFACE_JVSIO HOST_GPU DSPHLE \
+	FILEMON VIDEOINTERFACE PROCESSORINTERFACE GPFIFO COMMANDPROCESSOR PIXELENGINE MEMMAP MEMCARD_MANAGER DSPINTERFACE AUDIO_INTERFACE POWERPC; do
 	DLOG="$DLOG -C Logger.Logs.$lt=True"
 done
+
+# Debug mode: create an empty file ROMS:/galla/triforce-debug (from a PC) and Dolphin runs with its main window (no -b, so it
+# stays open when the game stops) and with error pop-ups on, so the reason it stops is shown on screen. Delete the file after.
+BATCH="-b"
+if [ -e "$ROMS/galla/triforce-debug" ]; then
+	BATCH=""
+	DLOG="$DLOG -C Dolphin.Interface.UsePanicHandlers=True"
+	echo "== DEBUG MODE (ROMS:/galla/triforce-debug exists): main window kept, panic alerts on" >>"$LOG"
+fi
 
 # One-off facts a PC needs to see why Dolphin dies silently: libraries the bundle cannot resolve, the Qt platform plugin.
 { echo "== bundle"; ls "$B/plugins/platforms" 2>&1 | head -5
@@ -188,7 +198,7 @@ run_once() {   # <mesa choice>
 	if [ "$setup" = 1 ]; then
 		env $ov "$B/bin/cage" -- sh "$WRAP" "$B/bin/dolphin-emu" -platform wayland -u "$U" >>"$LOG" 2>&1 &
 	else
-		env $ov "$B/bin/cage" -- sh "$WRAP" "$B/bin/dolphin-emu" -platform wayland -b -e "$rom" -u "$U" $DLOG \
+		env $ov "$B/bin/cage" -- sh "$WRAP" "$B/bin/dolphin-emu" -platform wayland $BATCH -e "$rom" -u "$U" $DLOG \
 			-C Logger.Options.WriteToFile=True >>"$LOG" 2>&1 &
 	fi
 	cp=$!
