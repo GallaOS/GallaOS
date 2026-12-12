@@ -48,13 +48,17 @@ find_part() {
 
 cleanup() {
 	rm -rf "$STAGE"
-	rm -f "$UPD/.list" "$UPD/.names" "$UPD/.clist" "$UPD/.cnames"
+	rm -f "$UPD/.list" "$UPD/.names" "$UPD/.clist" "$UPD/.cnames" "$UPD/.rlist" "$UPD/.rnames"
 	# Drop any half-written staging files from a failed update (rw only if we got as far as mounting it
 	# read-write; otherwise these are no-ops). Without this a failed copy left Image.new / DTB.new behind
 	# on the small boot partition and the next update then failed the free-space check.
 	if mountpoint -q "$BOOT"; then
 		rm -f "$BOOT/Image.new" "$BOOT/$DTB.new" 2>/dev/null
-		rm -rf "$ROMS/galla/cores.new" "$ROMS/galla/cores.old" 2>/dev/null
+		# a swap that failed half way has the old folder parked as .old and nothing in its place: put it back first,
+		# deleting .old would otherwise throw away the only copy
+		[ -d "$ROMS/galla/cores.old" ] && [ ! -e "$ROMS/galla/cores" ] && mv "$ROMS/galla/cores.old" "$ROMS/galla/cores" 2>/dev/null
+		[ -d "$ROMS/galla/runtime.old" ] && [ ! -e "$ROMS/galla/runtime" ] && mv "$ROMS/galla/runtime.old" "$ROMS/galla/runtime" 2>/dev/null
+		rm -rf "$ROMS/galla/cores.new" "$ROMS/galla/cores.old" "$ROMS/galla/runtime.new" "$ROMS/galla/runtime.old" 2>/dev/null
 		rm -f "$ROMS/galla/dolphin.sqfs.new" "$ROMS/galla/keisho.sqfs.new" 2>/dev/null
 	fi
 	if [ "$BOOT_PRE" = 1 ]; then
