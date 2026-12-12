@@ -1,0 +1,106 @@
+#!/bin/sh
+# galla-ssh: SSH server control for the launcher (Configuration > Connectivity > SSH).
+#   status            one line: state<TAB>haspass<TAB>ip   (state: off|on; haspass: 1|0)
+#   on | off          start/stop the Dropbear server (remembered across boots)
+#   setpass           set the root password to line 1 of /run/galla/ssh-req (8 to 63 chars; the file is deleted)
+#   boot              start at boot if it was left on (called by S38galla-ssh)
+# Log in as root with that password:  ssh root@<ip>    scp file root@<ip>:/mnt/ROMS/
+# The root filesystem is a RAM overlay, so everything that must survive a reboot lives on the card:
+#   ROMS:/galla/ssh/enabled (1/0), ROMS:/galla/ssh/hash (crypt hash of the password),
+#   ROMS:/galla/ssh/dropbear_ed25519_host_key (so clients do not see a new fingerprint every boot).
+# The device has no password until you set one, and the server refuses to start without one.
+GDIR=/mnt/ROMS/galla/ssh
+FLAG=$GDIR/enabled
+HASH=$GDIR/hash
+KEY=$GDIR/dropbear_ed25519_host_key
+RUN=/run/galla
+REQ=$RUN/ssh-req
+PIDF=/run/dropbear.pid
+PORT=22
+IF=wlan0
+mkdir -p "$RUN" 2>/dev/null
+
+running() { [ -f "$PIDF" ] && kill -0 "$(cat "$PIDF" 2>/dev/null)" 2>/dev/null; }
+ip_of() { ifconfig "$IF" 2>/dev/null | sed -n 's/.*inet addr:\([0-9.]*\).*/\1/p' | head -n 1; }
+haspass() { [ -s "$HASH" ]; }
+
+# Put the saved hash into the (RAM) /etc/shadow so Dropbear can check it.
+apply_hash() {
+	h=$(cat "$HASH" 2>/dev/null)
+	[ -n "$h" ] || return 1
+	[ -f /etc/shadow ] || : > /etc/shadow
+	chmod 600 /etc/shadow
+	grep -v '^root:' /etc/shadow > /run/galla/shadow.new 2>/dev/null
+	printf 'root:%s:19000:0:99999:7:::\n' "$h" | cat - /run/galla/shadow.new > /etc/shadow
+	rm -f /run/galla/shadow.new
+	chmod 600 /etc/shadow
+	# keep the root entry in /etc/passwd pointing at the shadow file and at a real shell
+	grep -q '^root:' /etc/passwd 2>/dev/null || echo 'root:x:0:0:root:/root:/bin/sh' >> /etc/passwd
+	sed -i 's|^root:[^:]*:|root:x:|' /etc/passwd
+	mkdir -p /root
+	grep -qx /bin/sh /etc/shells 2>/dev/null || echo /bin/sh >> /etc/shells
+}
+
+start() {
+	haspass || return 2
+	[ -d /mnt/ROMS/galla ] || return 1
+	mkdir -p "$GDIR" /etc/dropbear
+	apply_hash || return 1
+	[ -s "$KEY" ] || dropbearkey -t ed25519 -f "$KEY" >/dev/null 2>&1 || return 1
+	running && return 0
+	rm -f "$PIDF"
+	# -E log to stderr (dropped); -r host key; -p port; -P pidfile.  Password login only (no key files on a FAT card).
+	dropbear -r "$KEY" -p "$PORT" -P "$PIDF" >/dev/null 2>&1 || return 1
+	return 0
+}
+
+stop() {
+	running && kill "$(cat "$PIDF")" 2>/dev/null
+	rm -f "$PIDF"
+	return 0
+}
+
+hash_pw() {
+	if command -v mkpasswd >/dev/null 2>&1; then mkpasswd -m sha512 "$1" 2>/dev/null && return 0; fi
+	if command -v openssl >/dev/null 2>&1; then openssl passwd -6 "$1" 2>/dev/null && return 0; fi
+	return 1
+}
+
+case "$1" in
+status)
+	if running; then st=on; else st=off; fi
+	if haspass; then hp=1; else hp=0; fi
+	printf '%s\t%s\t%s\n' "$st" "$hp" "$(ip_of)"
+	;;
+on)
+	mkdir -p "$GDIR"
+	start; rc=$?
+	[ $rc = 0 ] && echo 1 > "$FLAG"
+	exit $rc
+	;;
+off)
+	mkdir -p "$GDIR"; echo 0 > "$FLAG"
+	stop
+	;;
+setpass)
+	[ -f "$REQ" ] || exit 1
+	IFS= read -r pass < "$REQ"
+	rm -f "$REQ"
+	if [ ${#pass} -lt 8 ] || [ ${#pass} -gt 63 ]; then exit 2; fi
+	[ -d /mnt/ROMS/galla ] || exit 1
+	mkdir -p "$GDIR"
+	h=$(hash_pw "$pass") || exit 3
+	[ -n "$h" ] || exit 3
+	printf '%s\n' "$h" > "$HASH.tmp" && mv "$HASH.tmp" "$HASH" || exit 1
+	apply_hash
+	exit 0
+	;;
+boot)
+	[ "$(cat "$FLAG" 2>/dev/null)" = 1 ] && start
+	exit 0
+	;;
+*)
+	echo "usage: galla-ssh status|on|off|setpass" >&2
+	exit 1
+	;;
+esac
