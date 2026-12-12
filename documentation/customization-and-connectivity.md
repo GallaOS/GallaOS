@@ -72,6 +72,8 @@ The work is done by `/usr/bin/galla-scraper` (`run|status`; needs `curl`, `jq` a
 
 A tap on the power button puts the device to sleep and the next tap wakes it, with the game or launcher exactly where it was (like suspend on the Steam Deck). Shutdown and Reboot stay in the launcher's main menu. **Configuration > Power > Power button** switches the button to Off (it then does nothing); the setting is the file `ROMS:/galla/powerbtn` (`Sleep` or `Off`) and applies at once.
 
+**Auto-sleep after idle.** **Configuration > Power > Auto-sleep after idle** (Never, 1, 2, 5, 10, 15 or 30 minutes; Never by default) puts the device to sleep by itself, with the same sequence as a power tap, once no button has been pressed for that long, in the launcher or inside a game. `galla-power` watches every input device that can send keys (built-in buttons and Bluetooth pads), so any press restarts the timer, and so does waking the device. Analog-stick movement alone does not count as activity. The setting is the file `ROMS:/galla/autosleep` (seconds; missing, `0` or under 10 means Never) and takes effect at once or within about 10 seconds. It works even when the power button is set to Off. If an update is running the sleep is skipped and the timer starts over. The launcher's own **Screen timeout** is separate: it only blanks the screen and does not suspend.
+
 What happens on a tap, run by `galla-power` (watches the key, started by `/etc/inittab`) and `/usr/bin/galla-suspend`:
 
 1. **pre:** the running emulator (RetroArch, Dolphin in cage, Keisho) or the launcher is frozen with SIGSTOP, the card is synced and the backlight goes off. Nothing is saved or closed, so nothing can be lost or half-loaded. No sleep starts while an update is installing.
