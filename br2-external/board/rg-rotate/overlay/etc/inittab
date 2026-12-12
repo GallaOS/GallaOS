@@ -8,6 +8,7 @@
 ::sysinit:/bin/mount -t tmpfs tmpfs /tmp
 ::respawn:/usr/bin/galla-watchdog
 ::respawn:/usr/bin/galla-power
+::respawn:/usr/bin/galla-perf watch
 ::sysinit:/etc/init.d/rcS
 ::respawn:/usr/bin/galla-session
 ::ctrlaltdel:/sbin/reboot
