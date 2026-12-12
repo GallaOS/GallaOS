@@ -86,18 +86,21 @@ export MESA_SHADER_CACHE_DIR=/tmp/mesa-cache MESA_SHADER_CACHE_MAX_SIZE=64M
 [ -f "$ROMS/galla/env.sh" ] && ( . "$ROMS/galla/env.sh" ) >/dev/null 2>&1 && . "$ROMS/galla/env.sh"
 
 # --- GPU path: same idea as galla-session and galla-triforce. SDL's KMS/DRM backend needs an EGL context even for the
-# software renderer (it presents through it), so the Mesa driver matters. Reuse the path a RetroArch game proved this boot;
-# with none known, try Mesa's default first and, if Keisho dies at once, once more through a kmsro driver name (the display,
-# sprd, has no Mesa driver of its own), and last of all through software GL.
+# software renderer (it presents through it), so the Mesa driver matters. Reuse the path a RetroArch game proved this boot.
+# With none known: Mesa's own choice for this display (sprd) is a driver it does not ship ("MESA-LOADER: failed to open
+# sprd"), and it then quietly falls back to software GL, which still "works", so a run on it never fails and the GPU path
+# would never be tried. So when a render node exists and a kmsro driver name is available, that name goes FIRST (it finds
+# the GPU render node itself, as galla-session's ladder does); Mesa's default and software GL stay behind it as the nets.
 pick="$(cat /run/galla/mesa.pick 2>/dev/null)"
 alt=""
 for n in kmsro rockchip meson mediatek pl111 sun4i-drm stm komeda kirin imx-drm; do
 	[ -e "/usr/lib/dri/${n}_dri.so" ] && { alt="$n"; break; }
 done
+node=0; ls /dev/dri/renderD* >/dev/null 2>&1 && node=1
 tries="default"
 case "$pick" in
 	software) tries="software" ;;
-	''|default|user) [ -n "$alt" ] && tries="default $alt" ;;
+	''|default|user) [ "$node" = 1 ] && [ -n "$alt" ] && tries="$alt default" ;;
 	*) tries="$pick" ;;
 esac
 case "$tries" in *software*) ;; *) tries="$tries software" ;; esac
@@ -140,7 +143,9 @@ extra=""; [ -f "$ROMS/galla/keisho-args" ] && read -r extra <"$ROMS/galla/keisho
 { echo "== game: $rom ($(ls -l "$rom" 2>/dev/null | awk '{print $5}') bytes), model folder: $model"
   echo "== rom dirs: $m1 | $m2 | $m3"
   echo "== pin: ${PIN:-none}; extra args: ${extra:-none}; pick: ${pick:-none}; tries: $tries"
+  echo "== pin detail: fast cores '${pcpus:-none found}'; taskset: $(command -v taskset 2>/dev/null || echo missing); cpu_capacity: $(cat /sys/devices/system/cpu/cpu0/cpu_capacity 2>/dev/null || echo n/a)/$(cat /sys/devices/system/cpu/cpu7/cpu_capacity 2>/dev/null || echo n/a) (cpu0/cpu7)"
   echo "== data"; ls "$K/data" 2>&1 | head -5
+  echo "== dri drivers (/usr/lib/dri)"; ls /usr/lib/dri 2>&1 | tr '\n' ' '; echo
   echo "== dri nodes"; ls -l /dev/dri 2>&1
   echo "== gamepads SDL can see"; cat /proc/bus/input/devices 2>/dev/null | grep -A4 -i 'galla-serialpad\|gamepad\|joystick' | head -12
 } >>"$LOG" 2>&1
@@ -152,6 +157,7 @@ run_once() {   # <mesa choice>
 		*) ov="MESA_LOADER_DRIVER_OVERRIDE=$1" ;;
 	esac
 	echo "== try $1 ($(date '+%T' 2>/dev/null))" >>"$LOG"
+	dbase="$(dmesg 2>/dev/null | wc -l)"            # kernel lines written before this run: the report below shows only newer ones
 	cd "$K" || return 1
 	if [ "$setup" = 1 ]; then
 		# no game: Keisho opens its picker. $extra is left unquoted on purpose (it is several options).
@@ -171,7 +177,12 @@ run_once() {   # <mesa choice>
 	kill "$qw" 2>/dev/null
 	el=$(( $(cut -d. -f1 /proc/uptime) - ts ))
 	echo "== try $1 ran $el s, ended rc=$rc$([ "$rc" -gt 128 ] && echo " (killed by signal $((rc - 128)): 11 = SIGSEGV, 6 = SIGABRT, 4 = SIGILL, 7 = SIGBUS)")" >>"$LOG"
-	{ echo "-- kernel messages (gpu / oom / input)"; dmesg 2>/dev/null | grep -i -E "panfrost|mali|drm|oom|killed process|segfault" | tail -n 12; } >>"$LOG" 2>&1
+	{ echo "-- kernel messages during this run (gpu / oom / input)"
+	  dmesg 2>/dev/null | tail -n +"$((dbase + 1))" | grep -i -E "panfrost|mali|drm|oom|killed process|segfault" | grep -v -E "DPUDUMP|LAYDUMP" | tail -n 12; } >>"$LOG" 2>&1
+	# Mesa could not load a driver for the display and used software GL: say so, so the log explains a slow game
+	# (the first line of this run's output carries the error; the try's own lines start at the "== try" marker)
+	sed -n "/^== try $1 /,\$p" "$LOG" | grep -q "MESA-LOADER: failed to open" &&
+		echo "-- note: Mesa found no driver for this GL path and fell back to software GL (the 'try $1' run above)" >>"$LOG"
 	return "$rc"
 }
 
