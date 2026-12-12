@@ -1,14 +1,21 @@
 #!/bin/sh
 # galla-perf: the performance mode (Configuration > Power > Performance mode) turned into CPU settings.
-#   mode      print the chosen mode: saver | balanced | performance        (ROMS:/galla/perfmode, default balanced)
+#   mode      print the mode in force: saver | balanced | performance
+#             = ROMS:/galla/perfmode (default balanced), or saver while the low-battery behaviour is active (see below)
 #   apply     set the CPU for the launcher (boot, and when the mode is changed in the menu)
 #   game-on   the same, after saving what it changes in /run/galla/gov.saved as "<file> <old value>" lines; the game
 #             launchers write those lines back when the game ends, so the launcher's own setting returns
+#   watch     run forever (galla-perf is started by /etc/inittab for this): every 15 s look at the battery and, when the
+#             mode in force changes, apply it at once, in the launcher and in a running game alike
 #   status    show governor and clock limits per CPU policy
 # What each mode does:
 #   performance   "performance" governor, clock limit at the CPU's maximum (the GPU is raised by galla-session too)
 #   balanced      a load-following governor (schedutil, else ondemand ...) with the full clock range
 #   saver         the same governor, with the top clock limited to SAVER_PCT % of the maximum
+# Low-battery behaviour (Configuration > Power > Low-battery behavior, ROMS:/galla/lowbatt = On/Off, default Off): when
+# on, Battery saver takes over at LOWBATT_PCT % battery or less and stays until the battery is charging or is back
+# 5 points above that. The chosen mode in the file is not touched, so it returns by itself. The state is the file
+# /run/galla/lowbatt.active (the launcher shows it).
 # Tuning, in /etc/galla/power.conf or ROMS:/galla/power.conf (sourced, plain sh):
 #   PERF_SAVER_PCT=60                          top clock of Battery saver, in % of the CPU's maximum (10-100)
 #   PERF_DYN_GOVS="schedutil ondemand ..."     load-following governors in order of preference
@@ -19,6 +26,9 @@ CPUROOT=${GALLA_CPU:-/sys/devices/system/cpu}
 ROMS=${GALLA_ROMS:-/mnt/ROMS}
 ETC=${GALLA_ETC:-/etc/galla}
 SAVED=$RUN/gov.saved
+LOWFLAG=$RUN/lowbatt.active
+PSU=${GALLA_PSU:-/sys/class/power_supply}
+LOWBATT_PCT=10                                  # fixed, the setting only switches it on and off
 PERF_SAVER_PCT=60
 PERF_DYN_GOVS="schedutil ondemand interactive conservative"
 [ -r "$ETC/power.conf" ] && . "$ETC/power.conf"
@@ -27,7 +37,38 @@ case "$PERF_SAVER_PCT" in ''|*[!0-9]*) PERF_SAVER_PCT=60 ;; esac
 [ "$PERF_SAVER_PCT" -lt 10 ] && PERF_SAVER_PCT=10
 [ "$PERF_SAVER_PCT" -gt 100 ] && PERF_SAVER_PCT=100
 
-mode() {
+# is ROMS:/galla/lowbatt on?
+lowbatt_on() {
+	_v=""
+	[ -r "$ROMS/galla/lowbatt" ] && read -r _v <"$ROMS/galla/lowbatt"
+	case "$(echo "$_v" | tr 'A-Z' 'a-z')" in on|1|yes|true|enabled|saver) return 0 ;; esac
+	return 1
+}
+
+# battery percentage and whether it is charging, from the first battery in power_supply; sets BAT_PCT / BAT_CHG
+battery() {
+	BAT_PCT=""; BAT_CHG=0
+	for _b in "$PSU"/*; do
+		[ "$(cat "$_b/type" 2>/dev/null)" = Battery ] || continue
+		BAT_PCT=$(cat "$_b/capacity" 2>/dev/null)
+		case "$(cat "$_b/status" 2>/dev/null)" in Charging|Full) BAT_CHG=1 ;; esac
+		break
+	done
+	case "$BAT_PCT" in ''|*[!0-9]*) BAT_PCT="" ;; esac
+}
+
+# keep $LOWFLAG in step with the battery (and the setting); a device without a battery never gets it
+lowbatt_eval() {
+	if ! lowbatt_on; then rm -f "$LOWFLAG"; return 0; fi
+	battery
+	[ -n "$BAT_PCT" ] || { rm -f "$LOWFLAG"; return 0; }
+	if [ "$BAT_CHG" -eq 1 ]; then rm -f "$LOWFLAG"
+	elif [ "$BAT_PCT" -le "$LOWBATT_PCT" ]; then mkdir -p "$RUN" 2>/dev/null; : >"$LOWFLAG"
+	elif [ "$BAT_PCT" -ge $((LOWBATT_PCT + 5)) ]; then rm -f "$LOWFLAG"
+	fi                                                     # in between: unchanged, so it does not flap around the limit
+}
+
+chosen_mode() {
 	_v=""
 	[ -r "$ROMS/galla/perfmode" ] && read -r _v <"$ROMS/galla/perfmode"
 	case "$(echo "$_v" | tr 'A-Z' 'a-z')" in
@@ -35,6 +76,11 @@ mode() {
 		*perf*|high*|max*|turbo*)  echo performance ;;
 		*)                         echo balanced ;;
 	esac
+}
+
+mode() {
+	lowbatt_eval
+	if [ -f "$LOWFLAG" ]; then echo saver; else chosen_mode; fi
 }
 
 # One cpufreq directory per policy: cores that share a clock list each other in related_cpus, and only the first of
@@ -89,13 +135,28 @@ set_all() {
 
 case "$1" in
 	mode)    mode ;;
+	watch)
+		mkdir -p "$RUN" 2>/dev/null
+		_last=$(mode)
+		while :; do
+			sleep "${GALLA_PERF_INTERVAL:-15}"
+			_now=$(mode)
+			[ "$_now" = "$_last" ] && continue
+			set_all; _last=$_now
+			# a game that raised the GPU for High performance gets it back at its saved governor once the mode drops
+			if [ "$_now" != performance ] && [ -f "$SAVED" ]; then
+				while read -r _f _v; do
+					case "$_f" in */devfreq/*) [ -n "$_v" ] && [ -w "$_f" ] && echo "$_v" >"$_f" 2>/dev/null ;; esac
+				done <"$SAVED"
+			fi
+		done ;;
 	apply)   mkdir -p "$RUN" 2>/dev/null; set_all ;;
 	game-on) mkdir -p "$RUN" 2>/dev/null; set_all save ;;
 	status)
-		echo "mode: $(mode)"
+		echo "mode: $(mode)$([ -f "$LOWFLAG" ] && echo ' (low battery)')"
 		for _p in $(policies); do
 			echo "$_p: $(cat "$_p/scaling_governor" 2>/dev/null) max $(cat "$_p/scaling_max_freq" 2>/dev/null) of $(cat "$_p/cpuinfo_max_freq" 2>/dev/null)"
 		done ;;
-	*) echo "usage: galla-perf mode|apply|game-on|status" >&2; exit 64 ;;
+	*) echo "usage: galla-perf mode|apply|game-on|watch|status" >&2; exit 64 ;;
 esac
 exit 0
