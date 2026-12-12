@@ -166,9 +166,13 @@ setup() {
 	fi
 	# custom boot logo (Settings > Customisation): the built-in one is already on screen because this card was not
 	# mounted yet when the boot code drew it, so swap the user's picture in now
-	if [ -f "$MNT/galla/logo" ] && [ -f "$MNT/galla/bootlogo.ppm" ]; then
-		read -r lm < "$MNT/galla/logo"
-		[ "$lm" = Custom ] && /usr/bin/galla-display custom >/dev/null 2>&1 &
+	lm=""
+	[ -f "$MNT/galla/logo" ] && [ -f "$MNT/galla/bootlogo.ppm" ] && read -r lm < "$MNT/galla/logo"
+	if [ "$lm" = Custom ]; then
+		/usr/bin/galla-display custom >/dev/null 2>&1 &
+	elif [ -f "$MNT/galla/colorscheme" ]; then
+		# built-in logo: recolor it to the color scheme chosen in Settings > Customisation (a no-op for Crimson)
+		/usr/bin/galla-display theme >/dev/null 2>&1 &
 	fi
 	# what the display did during boot, for when the panel shows garbage: ROMS:/galla/display-boot.log
 	( {
