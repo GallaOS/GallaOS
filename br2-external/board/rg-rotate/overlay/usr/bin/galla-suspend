@@ -106,11 +106,19 @@ deep() {
 	# real "deep" (PSCI) suspend when the kernel offers it, else its idle-based s2idle
 	[ -w "$SYSP/mem_sleep" ] && grep -qw deep "$SYSP/mem_sleep" 2>/dev/null && echo deep >"$SYSP/mem_sleep" 2>/dev/null
 	log "suspending (mem_sleep: $(cat "$SYSP/mem_sleep" 2>/dev/null))"
-	wd_pause
-	_t=$(uptime_s)
-	echo mem >"$SYSP/state" 2>>"$LOG"; _rc=$?
-	wd_resume
-	log "suspend returned rc=$_rc after $(($(uptime_s) - _t)) s"
+	# The write fails with EBUSY when a wakeup event is pending, and the power button's own release is one: whether it
+	# lands before the kernel's check is a matter of timing, so one refusal is not final: retry up to 3 times.
+	_try=0
+	while :; do
+		_try=$((_try + 1))
+		wd_pause
+		_t=$(uptime_s)
+		echo mem >"$SYSP/state" 2>>"$LOG"; _rc=$?
+		wd_resume
+		log "suspend returned rc=$_rc after $(($(uptime_s) - _t)) s (try $_try)"
+		{ [ "$_rc" -eq 0 ] || [ "$_try" -ge 3 ]; } && break
+		sleep 1
+	done
 	if [ "$_rc" -ne 0 ]; then
 		log "the kernel refused to suspend (see the PM lines below)"
 		soft_on; return 1
