@@ -1,0 +1,7 @@
+#!/bin/sh
+# SSH server (Dropbear): started from the card's saved setting, see /usr/bin/galla-ssh. Buildroot's own S50dropbear is removed.
+case "$1" in
+  start) /usr/bin/galla-ssh boot >/dev/null 2>&1 & ;;
+  stop)  killall dropbear 2>/dev/null ;;   # not "galla-ssh off": that would also forget the on/off setting
+esac
+exit 0
