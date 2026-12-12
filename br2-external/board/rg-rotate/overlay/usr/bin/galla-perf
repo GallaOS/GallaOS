@@ -1,0 +1,101 @@
+#!/bin/sh
+# galla-perf: the performance mode (Configuration > Power > Performance mode) turned into CPU settings.
+#   mode      print the chosen mode: saver | balanced | performance        (ROMS:/galla/perfmode, default balanced)
+#   apply     set the CPU for the launcher (boot, and when the mode is changed in the menu)
+#   game-on   the same, after saving what it changes in /run/galla/gov.saved as "<file> <old value>" lines; the game
+#             launchers write those lines back when the game ends, so the launcher's own setting returns
+#   status    show governor and clock limits per CPU policy
+# What each mode does:
+#   performance   "performance" governor, clock limit at the CPU's maximum (the GPU is raised by galla-session too)
+#   balanced      a load-following governor (schedutil, else ondemand ...) with the full clock range
+#   saver         the same governor, with the top clock limited to SAVER_PCT % of the maximum
+# Tuning, in /etc/galla/power.conf or ROMS:/galla/power.conf (sourced, plain sh):
+#   PERF_SAVER_PCT=60                          top clock of Battery saver, in % of the CPU's maximum (10-100)
+#   PERF_DYN_GOVS="schedutil ondemand ..."     load-following governors in order of preference
+# Every write is guarded: a kernel without cpufreq (or without the governor) simply has nothing to change.
+# The GALLA_* variables only exist for the host test.
+RUN=${GALLA_RUN:-/run/galla}
+CPUROOT=${GALLA_CPU:-/sys/devices/system/cpu}
+ROMS=${GALLA_ROMS:-/mnt/ROMS}
+ETC=${GALLA_ETC:-/etc/galla}
+SAVED=$RUN/gov.saved
+PERF_SAVER_PCT=60
+PERF_DYN_GOVS="schedutil ondemand interactive conservative"
+[ -r "$ETC/power.conf" ] && . "$ETC/power.conf"
+[ -r "$ROMS/galla/power.conf" ] && . "$ROMS/galla/power.conf"
+case "$PERF_SAVER_PCT" in ''|*[!0-9]*) PERF_SAVER_PCT=60 ;; esac
+[ "$PERF_SAVER_PCT" -lt 10 ] && PERF_SAVER_PCT=10
+[ "$PERF_SAVER_PCT" -gt 100 ] && PERF_SAVER_PCT=100
+
+mode() {
+	_v=""
+	[ -r "$ROMS/galla/perfmode" ] && read -r _v <"$ROMS/galla/perfmode"
+	case "$(echo "$_v" | tr 'A-Z' 'a-z')" in
+		*sav*|*batt*|low*|eco*)    echo saver ;;
+		*perf*|high*|max*|turbo*)  echo performance ;;
+		*)                         echo balanced ;;
+	esac
+}
+
+# One cpufreq directory per policy: cores that share a clock list each other in related_cpus, and only the first of
+# them is used. (Saving the second one's already-changed value would make the restore undo nothing.)
+policies() {
+	for _d in "$CPUROOT"/cpu[0-9]*/cpufreq; do
+		[ -d "$_d" ] || continue
+		_id=${_d%/cpufreq}; _id=${_id##*cpu}
+		_r=$(cat "$_d/related_cpus" 2>/dev/null); _f=${_r%% *}
+		[ -n "$_f" ] && [ "$_f" != "$_id" ] && continue
+		echo "$_d"
+	done
+}
+
+# first load-following governor this policy offers
+dyn_gov() {
+	_a=$(cat "$1/scaling_available_governors" 2>/dev/null)
+	for _g in $PERF_DYN_GOVS; do
+		case " $_a " in *" $_g "*) echo "$_g"; return 0 ;; esac
+	done
+	return 1
+}
+
+# clock limit of one policy in % of its maximum, never below its minimum
+set_max() {
+	[ -w "$1/scaling_max_freq" ] || return 0
+	_m=$(cat "$1/cpuinfo_max_freq" 2>/dev/null); _n=$(cat "$1/cpuinfo_min_freq" 2>/dev/null)
+	case "$_m" in ''|*[!0-9]*) return 0 ;; esac
+	_v=$((_m / 100 * $2 + _m % 100 * $2 / 100))
+	case "$_n" in ''|*[!0-9]*) ;; *) [ "$_v" -lt "$_n" ] && _v=$_n ;; esac
+	echo "$_v" >"$1/scaling_max_freq" 2>/dev/null
+}
+
+# set: [save]  apply the mode to every policy; with "save", remember the old values first
+set_all() {
+	_mode=$(mode)
+	[ -n "$1" ] && : >"$SAVED"
+	for _p in $(policies); do
+		_g=$_p/scaling_governor
+		[ -w "$_g" ] || continue
+		if [ -n "$1" ]; then
+			echo "$_g $(cat "$_g" 2>/dev/null)" >>"$SAVED"
+			[ -w "$_p/scaling_max_freq" ] && echo "$_p/scaling_max_freq $(cat "$_p/scaling_max_freq" 2>/dev/null)" >>"$SAVED"
+		fi
+		case "$_mode" in
+			performance) set_max "$_p" 100; echo performance >"$_g" 2>/dev/null ;;
+			saver)       _x=$(dyn_gov "$_p") && echo "$_x" >"$_g" 2>/dev/null; set_max "$_p" "$PERF_SAVER_PCT" ;;
+			*)           _x=$(dyn_gov "$_p") && echo "$_x" >"$_g" 2>/dev/null; set_max "$_p" 100 ;;
+		esac
+	done
+}
+
+case "$1" in
+	mode)    mode ;;
+	apply)   mkdir -p "$RUN" 2>/dev/null; set_all ;;
+	game-on) mkdir -p "$RUN" 2>/dev/null; set_all save ;;
+	status)
+		echo "mode: $(mode)"
+		for _p in $(policies); do
+			echo "$_p: $(cat "$_p/scaling_governor" 2>/dev/null) max $(cat "$_p/scaling_max_freq" 2>/dev/null) of $(cat "$_p/cpuinfo_max_freq" 2>/dev/null)"
+		done ;;
+	*) echo "usage: galla-perf mode|apply|game-on|status" >&2; exit 64 ;;
+esac
+exit 0

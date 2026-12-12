@@ -1,0 +1,7 @@
+#!/bin/sh
+# Performance mode (Configuration > Power > Performance mode): set the CPU governor and clock limit the card's
+# ROMS:/galla/perfmode asks for, before the launcher starts (see galla-perf).
+case "$1" in
+  start) /usr/bin/galla-perf apply >/dev/null 2>&1 ;;
+esac
+exit 0
