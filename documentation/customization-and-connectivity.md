@@ -26,7 +26,7 @@ The menu name is the file name (`my-shader.glsl` shows as "My shader"). To set a
 
 ## Boot logo
 
-`galla-display` draws the default logo (the launcher's red/black gradient with **GALLA**). To use your own, add a binary PPM (`P6`, 8-bit, ideally 240x240 or 720x720, under ~1.7 MB) at `br2-external/board/rg-rotate/overlay/usr/share/galla/bootlogo.ppm`. Keep the bottom edge free for the update progress bar. Preview the default with `br2-external/package/galla/galla-display/tests/preview.sh <outdir>`.
+`galla-display` draws the default logo (the launcher's red/black gradient with **GALLA**). It follows the **Color scheme** chosen in Settings > Customisation: the first paint is always the original crimson (the SD card is not mounted yet), then once the card is up `S30galla-roms` runs `galla-display theme`, which repaints the logo in the saved scheme; the update progress bar uses the scheme too. A custom picture or a `bootlogo.ppm` shipped in the overlay is shown as is, never recolored. To use your own, add a binary PPM (`P6`, 8-bit, ideally 240x240 or 720x720, under ~1.7 MB) at `br2-external/board/rg-rotate/overlay/usr/share/galla/bootlogo.ppm`. Keep the bottom edge free for the update progress bar. Preview the default with `br2-external/package/galla/galla-display/tests/preview.sh <outdir>`.
 
 ## Wi-Fi
 
