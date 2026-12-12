@@ -126,6 +126,9 @@ pcpus="$(big_cpus)"
 TS=""
 command -v taskset >/dev/null 2>&1 && TS=taskset
 [ -z "$TS" ] && busybox taskset 2>&1 | grep -qi usage && TS="busybox taskset"
+# ROMS:/galla/keisho-nopin (any content) turns the pinning off: Keisho's software renderer places its own 6 worker threads
+# on the slow cores, and a taskset mask of only the fast cores crams them onto the same 2 cores as the emulation thread
+[ -e "$ROMS/galla/keisho-nopin" ] && pcpus=""
 if [ -n "$pcpus" ] && [ -n "$TS" ]; then
 	if $TS -c "$pcpus" true 2>/dev/null; then PIN="$TS -c $pcpus"
 	else
