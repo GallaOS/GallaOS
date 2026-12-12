@@ -1,0 +1,9 @@
+config BR2_PACKAGE_GALLA_POWER
+	bool "galla-power"
+	help
+	  Power-button sleep for the RG Rotate. A tap on the power button
+	  suspends the whole device (suspend-to-RAM when the kernel supports it,
+	  otherwise a "soft" sleep that freezes the running game and turns the
+	  screen off); the next tap wakes it and the game carries on where it
+	  was. Ships galla-power (the key watcher) and galla-suspend (the
+	  sleep / wake sequence).

@@ -67,3 +67,21 @@ The work is done by `/usr/bin/galla-scraper` (`run|status`; needs `curl`, `jq` a
 
 - **SteamGridDB:** each game is searched by its cleaned file name (or the name from Select > Rename) and the best-scored grid is saved, PNG preferred. SteamGridDB has no dedicated "3D box" category, so the result is whatever the community uploaded. Optional hand-added lines in `scraper.cfg`: `styles=alternate,material`, `dimensions=600x900,512x512`, `overwrite=1`.
 - **Libretro** (`thumbnails.libretro.com`): flat 2D box art, matched by exact No-Intro file name. The ROM's own name is tried first, then the cleaned name with a region tag (USA, Europe, World, Japan ...). Games whose names do not match are counted as not found. Systems without a libretro folder (arcade, PICO-8 ...) are skipped.
+
+## Sleep (power button)
+
+A tap on the power button puts the device to sleep and the next tap wakes it, with the game or launcher exactly where it was (like suspend on the Steam Deck). Shutdown and Reboot stay in the launcher's main menu. **Configuration > Power > Power button** switches the button to Off (it then does nothing); the setting is the file `ROMS:/galla/powerbtn` (`Sleep` or `Off`) and applies at once.
+
+What happens on a tap, run by `galla-power` (watches the key, started by `/etc/inittab`) and `/usr/bin/galla-suspend`:
+
+1. **pre:** the running emulator (RetroArch, Dolphin in cage, Keisho) or the launcher is frozen with SIGSTOP, the card is synced and the backlight goes off. Nothing is saved or closed, so nothing can be lost or half-loaded. No sleep starts while an update is installing.
+2. **deep:** `mem` is written to `/sys/power/state` (suspend-to-RAM, `deep` mode if the kernel offers it). The kernel freezes everything, the hardware watchdog is paused around it, and the call returns when the device wakes.
+3. **post:** backlight and CPU governors are restored, the frozen process continues, the launcher is told it was woken (so its screen timeout restarts), and Wi-Fi is asked to rejoin.
+
+If the kernel cannot suspend (no `mem` in `/sys/power/state`, or a driver refuses), the device falls back to a **soft sleep**: same freeze, screen off and the CPU at `powersave`, but the SoC keeps running, so the battery drains faster than in a real suspend. The next tap runs step 3. The time spent asleep is not counted as play time in the Activity Tracker.
+
+`ROMS:/galla/power-last.log` (also `/run/galla/power.log`) records the last sleep: which processes were frozen, which mode was used, how long the kernel slept, and the kernel's PM messages. If a tap only ever gives a soft sleep, that log says why.
+
+Options, all optional: `STOP_PROCS` in `/etc/galla/power.conf` or `ROMS:/galla/power.conf` (the processes to freeze); `*.sh` hooks in `ROMS:/galla/suspend.d/` and `ROMS:/galla/resume.d/` run before sleeping and after waking (for example to switch a radio off and on again).
+
+For a real suspend the board needs a kernel with `CONFIG_SUSPEND` (the build's `linux.fragment` asks for it), drivers that implement suspend/resume (display, Wi-Fi, Bluetooth, audio, storage), and a power key that is a wakeup source (`wakeup-source` on its node in the device tree). `galla-power` enables `power/wakeup` on the key's device at start. `galla-suspend now`, run from a shell, does one full cycle for testing.

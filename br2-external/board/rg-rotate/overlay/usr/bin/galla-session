@@ -154,11 +154,14 @@ gpu_fault() {
 # Play time per game, for Information > Activity Tracker: ROMS:/galla/playtime, "<seconds>\t<rom path>" per line.
 # Timed with the uptime clock, so setting the date or time does not change it.
 PLAYTIME=/mnt/ROMS/galla/playtime
-tgame=""
+tgame=""; tsusp=0
 uptime_s() { cut -d. -f1 /proc/uptime; }
+# Seconds the device spent asleep (power button, galla-suspend). The uptime clock keeps running while suspended, so
+# that time is taken off a game's session length: sleeping with a game open is not play time.
+susp_total() { _st=0; { read -r _st <"/run/galla/suspended.total"; } 2>/dev/null; case "$_st" in ''|*[!0-9]*) _st=0 ;; esac; echo "$_st"; }
 add_playtime() {
 	[ -n "$tgame" ] || return 0
-	secs=$(($(uptime_s) - tstart))
+	secs=$(($(uptime_s) - tstart - ($(susp_total) - tsusp)))
 	if [ "$secs" -ge 10 ]; then                  # shorter than this = the game did not really start
 		{ cat "$PLAYTIME" 2>/dev/null; } | P="$tgame" S="$secs" awk -F'\t' '
 			$2 == ENVIRON["P"] { total += $1; next }
@@ -179,7 +182,7 @@ while :; do
 	if [ -s /run/galla/launch ]; then
 		{ read -r sys; read -r rom; read -r ocore; } < /run/galla/launch
 		now_cs; t_cfg=$_u
-		case "$sys" in app|retroarch) ;; *) tgame="$rom"; tstart=$(uptime_s) ;; esac
+		case "$sys" in app|retroarch) ;; *) tgame="$rom"; tstart=$(uptime_s); tsusp=$(susp_total) ;; esac
 		# the previous game's report reads /run/galla/*.log, which this launch is about to rewrite
 		[ -n "$repjob" ] && { wait "$repjob" 2>/dev/null; repjob=""; }
 		# a standalone emulator picked as the Core of a game or folder ("@galla-triforce" = Dolphin, "@galla-keisho" = Keisho)

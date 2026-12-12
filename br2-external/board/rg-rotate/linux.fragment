@@ -19,6 +19,12 @@ CONFIG_PWM_SPRD=y
 CONFIG_DRM_FBDEV_EMULATION=y
 CONFIG_FRAMEBUFFER_CONSOLE=y
 CONFIG_WATCHDOG=y
+# Power-button sleep (galla-power / galla-suspend): suspend-to-RAM. Stated explicitly so a defconfig that drops it can't
+# silently turn the sleep into the "soft" fallback. Needs the board's drivers/DTB to support suspend and the power key
+# to be a wakeup source (see documentation/customization-and-connectivity.md, "Sleep").
+CONFIG_PM=y
+CONFIG_SUSPEND=y
+CONFIG_PM_SLEEP=y
 
 CONFIG_MMC=y
 CONFIG_PARTITION_ADVANCED=y

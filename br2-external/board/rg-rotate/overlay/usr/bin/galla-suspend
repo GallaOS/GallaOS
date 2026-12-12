@@ -1,0 +1,162 @@
+#!/bin/sh
+# galla-suspend: the sleep / wake sequence behind the power button (run by galla-power; see that for the flow).
+#   pre     freeze the foreground app (game or launcher), flush the card, screen off.   exit 3 = busy (updating), skip
+#   deep    suspend-to-RAM and return when woken. exit 0 = it slept and woke.
+#           Anything else (kernel without suspend, a driver said no) leaves a soft sleep: CPU at powersave, and the
+#           next power tap runs "post".
+#   post    screen on, CPU back, unfreeze the app, wake the launcher
+#   now     pre + deep + post in one go, for trying it from a shell: galla-suspend now
+# Log: /run/galla/power.log (copied to ROMS:/galla/power-last.log after each wake).
+# Tuning, in /etc/galla/power.conf or ROMS:/galla/power.conf (sourced, plain sh):  STOP_PROCS="..."
+# Hooks: *.sh in /etc/galla/suspend.d, /etc/galla/resume.d and the same folders under ROMS:/galla run before sleeping
+# and after waking (e.g. switch Wi-Fi off and on around a sleep). The GALLA_* variables only exist for the host test.
+RUN=${GALLA_RUN:-/run/galla}
+SYSP=${GALLA_SYS_POWER:-/sys/power}
+BLROOT=${GALLA_BACKLIGHT:-/sys/class/backlight}
+CPUROOT=${GALLA_CPU:-/sys/devices/system/cpu}
+ROMS=${GALLA_ROMS:-/mnt/ROMS}
+ETC=${GALLA_ETC:-/etc/galla}
+LOG=$RUN/power.log
+# processes frozen while asleep: the emulators (RetroArch, Dolphin inside cage, Keisho) and the launcher
+STOP_PROCS="retroarch cage dolphin-emu keisho galla-ui"
+mkdir -p "$RUN" 2>/dev/null
+[ -r "$ETC/power.conf" ] && . "$ETC/power.conf"
+[ -r "$ROMS/galla/power.conf" ] && . "$ROMS/galla/power.conf"
+
+log() { echo "$(date +%T 2>/dev/null) $*" >>"$LOG"; }
+uptime_s() { read -r _u _ <"${GALLA_UPTIME:-/proc/uptime}"; echo "${_u%.*}"; }   # counts the time spent suspended too
+run_hooks() {
+	for _d in "$ETC/$1" "$ROMS/galla/$1"; do
+		[ -d "$_d" ] || continue
+		for _h in "$_d"/*.sh; do [ -f "$_h" ] && { log "hook $_h"; sh "$_h" >>"$LOG" 2>&1; }; done
+	done
+}
+
+# --- screen -----------------------------------------------------------------------------------------------------
+bl_dir() {
+	for _b in "$BLROOT"/*; do
+		[ -w "$_b/brightness" ] && [ -r "$_b/max_brightness" ] && { echo "$_b"; return 0; }
+	done
+	return 1
+}
+bl_off() {
+	_b=$(bl_dir) || return 0
+	[ -f "$RUN/bl.suspend" ] || cat "$_b/brightness" >"$RUN/bl.suspend" 2>/dev/null
+	echo 0 >"$_b/brightness" 2>/dev/null
+}
+# A saved 0 means the launcher's own screen timeout had already blanked the screen: leave it to the launcher, which
+# restores its own saved value when it is woken (post sends it SIGUSR1).
+bl_on() {
+	[ -f "$RUN/bl.suspend" ] || return 0
+	_v=$(cat "$RUN/bl.suspend" 2>/dev/null); rm -f "$RUN/bl.suspend"
+	_b=$(bl_dir) || return 0
+	case "$_v" in ''|*[!0-9]*) return 0 ;; esac
+	[ "$_v" -gt 0 ] && echo "$_v" >"$_b/brightness" 2>/dev/null
+	return 0
+}
+
+# --- the hardware watchdog would reset the device while it sleeps: galla-watchdog stops feeding on SIGUSR1 and
+# --- starts again on SIGUSR2 (the kernel's own watchdog driver normally stops it across a suspend as well)
+wd_pause()  { killall -USR1 galla-watchdog 2>/dev/null && sleep 0.2; }
+wd_resume() { killall -USR2 galla-watchdog 2>/dev/null; }
+
+# --- soft sleep: used when the kernel cannot suspend
+soft_on() {
+	: >"$RUN/gov.suspend"
+	for _g in "$CPUROOT"/cpu[0-9]*/cpufreq/scaling_governor; do
+		[ -w "$_g" ] || continue
+		echo "$_g $(cat "$_g" 2>/dev/null)" >>"$RUN/gov.suspend"
+		echo powersave >"$_g" 2>/dev/null
+	done
+	log "soft sleep: app frozen, screen off, CPU at powersave"
+}
+soft_off() {
+	[ -f "$RUN/gov.suspend" ] || return 0
+	while read -r _g _v; do
+		[ -n "$_v" ] && [ -w "$_g" ] && echo "$_v" >"$_g" 2>/dev/null
+	done <"$RUN/gov.suspend"
+	rm -f "$RUN/gov.suspend"
+}
+
+pre() {
+	: >"$LOG"
+	for _p in galla-update galla-apply-rootfs; do
+		if pidof "$_p" >/dev/null 2>&1; then log "busy: $_p is running, not sleeping"; return 3; fi
+	done
+	uptime_s >"$RUN/suspend.t0"
+	rm -f "$RUN/suspend.deep"
+	run_hooks suspend.d
+	# Freeze the app first: an emulator that keeps page-flipping into a display that is being switched off can fail or
+	# crash, and its audio stream would run dry. SIGSTOP/SIGCONT is exact, nothing in the game notices.
+	: >"$RUN/suspend.pids"
+	for _p in $(pidof $STOP_PROCS 2>/dev/null); do
+		kill -STOP "$_p" 2>/dev/null && { echo "$_p" >>"$RUN/suspend.pids"; log "stopped $_p ($(cat /proc/$_p/comm 2>/dev/null))"; }
+	done
+	sync
+	bl_off
+	log "pre done"
+	return 0
+}
+
+deep() {
+	if ! { [ -w "$SYSP/state" ] && grep -qw mem "$SYSP/state" 2>/dev/null; }; then
+		log "kernel has no suspend-to-RAM ('mem' missing in $SYSP/state)"
+		soft_on; return 2
+	fi
+	# real "deep" (PSCI) suspend when the kernel offers it, else its idle-based s2idle
+	[ -w "$SYSP/mem_sleep" ] && grep -qw deep "$SYSP/mem_sleep" 2>/dev/null && echo deep >"$SYSP/mem_sleep" 2>/dev/null
+	log "suspending (mem_sleep: $(cat "$SYSP/mem_sleep" 2>/dev/null))"
+	wd_pause
+	_t=$(uptime_s)
+	echo mem >"$SYSP/state" 2>>"$LOG"; _rc=$?
+	wd_resume
+	log "suspend returned rc=$_rc after $(($(uptime_s) - _t)) s"
+	if [ "$_rc" -ne 0 ]; then
+		log "the kernel refused to suspend (see the PM lines below)"
+		soft_on; return 1
+	fi
+	: >"$RUN/suspend.deep"
+	return 0
+}
+
+post() {
+	bl_on
+	soft_off
+	for _p in $(cat "$RUN/suspend.pids" 2>/dev/null); do kill -CONT "$_p" 2>/dev/null; done
+	: >"$RUN/suspend.pids"
+	# The time asleep is not play time: galla-session subtracts the total from a game's session length.
+	_t0=$(cat "$RUN/suspend.t0" 2>/dev/null)
+	case "$_t0" in ''|*[!0-9]*) ;; *)
+		_d=$(($(uptime_s) - _t0)); [ "$_d" -lt 0 ] && _d=0
+		_s=$(cat "$RUN/suspended.total" 2>/dev/null); case "$_s" in ''|*[!0-9]*) _s=0 ;; esac
+		echo $((_s + _d)) >"$RUN/suspended.total" ;;
+	esac
+	rm -f "$RUN/suspend.t0"
+	# The launcher blanks itself after a while without button presses; a power tap counts as one (and wakes it).
+	# Only signalled when it says it handles SIGUSR1 (it writes ui.pid then), an older build would die from it.
+	_u=$(cat "$RUN/ui.pid" 2>/dev/null)
+	[ -n "$_u" ] && [ "$(cat "/proc/$_u/comm" 2>/dev/null)" = galla-ui ] && kill -USR1 "$_u" 2>/dev/null
+	# the radios have been through a suspend: ask Wi-Fi to rejoin its network
+	if [ -f "$RUN/suspend.deep" ]; then
+		rm -f "$RUN/suspend.deep"
+		if pidof wpa_supplicant >/dev/null 2>&1 && command -v wpa_cli >/dev/null 2>&1; then
+			( wpa_cli -i wlan0 reassociate >/dev/null 2>&1 ) &
+		fi
+	fi
+	run_hooks resume.d
+	log "post done"
+	{ echo "-- kernel PM messages"; dmesg 2>/dev/null | grep -i -E "PM:|suspend|resume|wakeup|wake-up" | tail -n 40; } >>"$LOG" 2>/dev/null
+	[ -d "$ROMS/galla" ] && cp "$LOG" "$ROMS/galla/power-last.log" 2>/dev/null
+	return 0
+}
+
+case "$1" in
+	pre)  pre ;;
+	deep) deep ;;
+	post) post ;;
+	now)
+		pre || exit $?
+		if deep; then post; else echo "soft sleep: run 'galla-suspend post' (or tap the power button) to wake"; fi
+		;;
+	*) echo "usage: galla-suspend pre|deep|post|now" >&2; exit 64 ;;
+esac

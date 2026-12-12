@@ -33,7 +33,8 @@ Controls: D-pad moves, **A** selects/opens, **B** goes back (up one folder when 
 - **Bluetooth:** enable/disable Bluetooth, view paired devices, connect/disconnect, forget devices, and scan/pair new devices.
 - **Scraper:** source (SteamGridDB, Libretro or LaunchBox), SteamGridDB API key, which systems to scrape and a Start scraping button that downloads cover art into `ROMS:/artwork/`; see [Scraper](customization-and-connectivity.md#scraper-artwork).
 - **Emulators:** one row per system with the core it runs; see [Core settings](emulation.md#core-settings).
-- **Power, Storage, Backup:** these sections are present in the frontend navigation; their actual actions depend on the GallaOS system-side implementation.
+- **Power:** **Power button**, Sleep (default) or Off; see [Sleep](customization-and-connectivity.md#sleep-power-button).
+- **Storage, Backup:** these sections are present in the frontend navigation; their actual actions depend on the GallaOS system-side implementation.
 - **Check for updates:** see [Updating](getting-started.md#updating).
 
 Optional cover art: put it in `ROMS:/artwork/` using the same path as the ROM, with `.png` (or `.jpg`/`.jpeg`) added after the full ROM file name, extension included. The Customisation > Artwork setting switches between Pixelated (scaled to the launcher's logical canvas) and Full resolution presentation. For example `ROMS:/roms/gb/gigidy/mario.gb` gets `ROMS:/artwork/gb/gigidy/mario.gb.png`. Because the ROM's own extension is kept, `mario.gb`, `mario.nes` and `mario.sfc` in the same folder can each have their own art. It is shown beside the selected game. The older flat `ROMS:/galla/covers/<rom file name without extension>.png` still works as a fallback; games without art get a generated card. Favourites, history, play counts, settings and overrides live in `ROMS:/galla/`.

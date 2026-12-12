@@ -6,7 +6,7 @@ off the kernel initramfs.
 ## How it boots
 
 1. The kernel boots with the OS as an initramfs embedded in `Image`.
-2. `/etc/inittab` starts `galla-display` (paints the boot logo once `/dev/fb0` exists) and `galla-watchdog`.
+2. `/etc/inittab` starts `galla-display` (paints the boot logo once `/dev/fb0` exists), `galla-watchdog` (pauses itself during a sleep) and `galla-power` (the power button; see [Sleep](customization-and-connectivity.md#sleep-power-button)).
 3. `S30galla-roms` finds the SD card (the disk whose GPT has a partition named `GALLA`). On first boot it creates and formats a `ROMS` partition (FAT32) and these folders:
    ```
    ROMS:/roms                      (your games, any layout)
