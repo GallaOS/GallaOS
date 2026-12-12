@@ -29,6 +29,13 @@ define GALLA_FIX_OVERLAY_PERMS
 endef
 TARGET_FINALIZE_HOOKS += GALLA_FIX_OVERLAY_PERMS
 
+# Dropbear's stock init script would start the server on every boot with no password check from the launcher.
+# galla-ssh (S38galla-ssh) owns starting and stopping it, driven by Configuration > Connectivity > SSH.
+define GALLA_REMOVE_STOCK_DROPBEAR_INIT
+	rm -f $(TARGET_DIR)/etc/init.d/S50dropbear
+endef
+TARGET_FINALIZE_HOOKS += GALLA_REMOVE_STOCK_DROPBEAR_INIT
+
 # Everything (cores, RetroArch, Dolphin, Keisho) ships in the squashfs root. Dolphin and Keisho are only
 # rearranged into /opt/<name>, the layout galla-triforce and galla-keisho run from.
 GALLA_BOARD_DIR = $(BR2_EXTERNAL_GALLA_PATH)/board/rg-rotate
