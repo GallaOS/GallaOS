@@ -127,7 +127,7 @@ setup() {
 
 	# no fixed system folders: drop games anywhere under roms/, at any depth
 	mkdir -p "$MNT/roms" "$MNT/artwork"
-	mkdir -p "$MNT/galla/saves" "$MNT/galla/states" "$MNT/galla/covers" "$MNT/galla/apps"
+	mkdir -p "$MNT/galla/saves" "$MNT/galla/states" "$MNT/galla/covers" "$MNT/galla/apps" "$MNT/galla/shaders"
 	# built-in apps (e.g. Galla Xplorer): copy launchers that are not on the card yet; never overwrites a user edit
 	for a in /usr/share/galla/apps/*.sh; do
 		[ -f "$a" ] && [ ! -e "$MNT/galla/apps/${a##*/}" ] && cp "$a" "$MNT/galla/apps/"
