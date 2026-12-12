@@ -90,9 +90,6 @@ BR2_PACKAGE_BLUEZ5_UTILS_CLIENT=y
 BR2_PACKAGE_BLUEZ5_UTILS_DEPRECATED=y
 BR2_PACKAGE_BLUEZ5_UTILS_PLUGINS_HID=y
 
-# SSH server for Configuration > Connectivity > SSH (ssh / scp as root; galla-ssh starts and stops it, so no S50dropbear)
-BR2_PACKAGE_DROPBEAR=y
-
 BR2_PACKAGE_OPENSSL=y
 BR2_PACKAGE_LIBOPENSSL=y
 BR2_PACKAGE_CA_CERTIFICATES=y
@@ -109,6 +106,8 @@ BR2_TARGET_ROOTFS_SQUASHFS4_ZSTD=y
 # partx: add the ROMS partition while the root partition is mounted
 BR2_PACKAGE_UTIL_LINUX=y
 BR2_PACKAGE_UTIL_LINUX_PARTX=y
+# schedutils: taskset, so galla-keisho / galla-session can pin a game to the two fast Cortex-A75 cores (without it everything runs on the slow A55s)
+BR2_PACKAGE_UTIL_LINUX_SCHEDUTILS=y
 
 # Dolphin standalone (Triforce) and what it renders in: cage on Wayland, Qt6. Verify the Qt6 / wlroots option names with
 # `make menuconfig` on your Buildroot version; galla-dolphin's Config.in selects the ones it needs.

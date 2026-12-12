@@ -122,11 +122,15 @@ big_cpus() {
 }
 PIN=""
 pcpus="$(big_cpus)"
-if [ -n "$pcpus" ] && command -v taskset >/dev/null 2>&1; then
-	if taskset -c "$pcpus" true 2>/dev/null; then PIN="taskset -c $pcpus"
+# util-linux's taskset (BR2_PACKAGE_UTIL_LINUX_SCHEDUTILS) is the one wanted; some busybox builds carry one too
+TS=""
+command -v taskset >/dev/null 2>&1 && TS=taskset
+[ -z "$TS" ] && busybox taskset 2>&1 | grep -qi usage && TS="busybox taskset"
+if [ -n "$pcpus" ] && [ -n "$TS" ]; then
+	if $TS -c "$pcpus" true 2>/dev/null; then PIN="$TS -c $pcpus"
 	else
 		m=0; for c in $(echo "$pcpus" | tr ',' ' '); do m=$((m + (1 << c))); done
-		[ "$m" -gt 0 ] && taskset "$(printf '0x%x' "$m")" true 2>/dev/null && PIN="taskset $(printf '0x%x' "$m")"
+		[ "$m" -gt 0 ] && $TS "$(printf '0x%x' "$m")" true 2>/dev/null && PIN="$TS $(printf '0x%x' "$m")"
 	fi
 fi
 
@@ -143,7 +147,8 @@ extra=""; [ -f "$ROMS/galla/keisho-args" ] && read -r extra <"$ROMS/galla/keisho
 { echo "== game: $rom ($(ls -l "$rom" 2>/dev/null | awk '{print $5}') bytes), model folder: $model"
   echo "== rom dirs: $m1 | $m2 | $m3"
   echo "== pin: ${PIN:-none}; extra args: ${extra:-none}; pick: ${pick:-none}; tries: $tries"
-  echo "== pin detail: fast cores '${pcpus:-none found}'; taskset: $(command -v taskset 2>/dev/null || echo missing); cpu_capacity: $(cat /sys/devices/system/cpu/cpu0/cpu_capacity 2>/dev/null || echo n/a)/$(cat /sys/devices/system/cpu/cpu7/cpu_capacity 2>/dev/null || echo n/a) (cpu0/cpu7)"
+  echo "== pin detail: fast cores '${pcpus:-none found}'; taskset: ${TS:-missing}; cpu_capacity: $(cat /sys/devices/system/cpu/cpu0/cpu_capacity 2>/dev/null || echo n/a)/$(cat /sys/devices/system/cpu/cpu7/cpu_capacity 2>/dev/null || echo n/a) (cpu0/cpu7)"
+  [ -n "$pcpus" ] && [ -z "$PIN" ] && echo "== WARNING: could not pin to the fast cores ($pcpus): no usable taskset. Keisho will run on the slow cores and crawl; build with BR2_PACKAGE_UTIL_LINUX_SCHEDUTILS=y"
   echo "== data"; ls "$K/data" 2>&1 | head -5
   echo "== dri drivers (/usr/lib/dri)"; ls /usr/lib/dri 2>&1 | tr '\n' ' '; echo
   echo "== dri nodes"; ls -l /dev/dri 2>&1
