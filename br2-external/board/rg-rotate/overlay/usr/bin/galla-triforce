@@ -19,7 +19,7 @@ chmod 700 /run/galla 2>/dev/null
 setup=0; [ "$1" = "--setup" ] && { setup=1; shift; }
 rom="$1"
 
-fin() { cp "$LOG" "$ROMS/galla/triforce-last.log" 2>/dev/null; }
+fin() { cp "$LOG" "$ROMS/galla/triforce-last.log" 2>/dev/null; cp "$U/Logs/dolphin.log" "$ROMS/galla/triforce-dolphin.log" 2>/dev/null; }
 die() { echo "$*" >>"$LOG"; fin; sleep 4; exit 1; }
 
 # --- the Dolphin bundle
@@ -108,6 +108,8 @@ export MESA_SHADER_CACHE_DIR=/tmp/mesa-cache MESA_SHADER_CACHE_MAX_SIZE=64M
 # Dolphin's own log file (Logs/dolphin.log in the user dir), whose tail is appended to the log after the run.
 export EGL_LOG_LEVEL=debug MESA_DEBUG=1 LIBGL_DEBUG=verbose
 rm -f "$U/Logs/dolphin.log" 2>/dev/null
+# make the kernel log a segfault / illegal instruction of Dolphin (it prints nothing by default)
+echo 1 >/proc/sys/debug/exception-trace 2>/dev/null
 
 # GPU path: same idea as galla-session. Reuse the path a RetroArch game proved this boot; with none known, try Mesa's
 # default first and, if cage dies at once, once more through a kmsro driver name (the display, sprd, has no Mesa driver).
@@ -138,7 +140,8 @@ done
 # touching it. Unknown names are ignored.
 DLOG="-C Logger.Options.Verbosity=4 -C Logger.Options.WriteToConsole=True -C Logger.Options.WriteToFile=False"
 for lt in MASTER_LOG BOOT CORE COMMON VIDEO OSREPORT OSREPORT_HLE DISCIO DVDINTERFACE EXPANSIONINTERFACE SERIALINTERFACE \
-	GDB_STUB IOS IOS_FS IOS_DI IOS_NET IOS_SD IOS_SSL IOS_USB IOS_WC24 IOS_WFS IOS_ES TRIFORCE; do
+	GDB_STUB IOS IOS_FS IOS_DI IOS_NET IOS_SD IOS_SSL IOS_USB IOS_WC24 IOS_WFS IOS_ES TRIFORCE \
+	AMBASEBOARD AMMBCOMMAND AMMEDIABOARD SERIALINTERFACE_AMBB SERIALINTERFACE_JVSIO HOST_GPU DSPHLE; do
 	DLOG="$DLOG -C Logger.Logs.$lt=True"
 done
 
@@ -150,10 +153,30 @@ done
   fi
   echo "== game: $rom ($(ls -l "$rom" 2>/dev/null | awk '{print $5}') bytes)"
   [ -f "$rom" ] && echo "   header: $(dd if="$rom" bs=1 count=6 2>/dev/null | tr -c 'A-Za-z0-9' '.')"
+  [ -f "$rom" ] && echo "   GC disc magic @0x1C: $(dd if="$rom" bs=1 skip=28 count=4 2>/dev/null | od -An -tx1 2>/dev/null | tr -d ' \n') (a GameCube/Triforce disc has c2339f3d); title: $(dd if="$rom" bs=1 skip=32 count=48 2>/dev/null | tr -c 'A-Za-z0-9 ().-' '.')"
+  echo "== bundle / memory"; ls -l "$ROMS/galla/dolphin.sqfs" 2>&1; grep -E 'MemTotal|MemAvailable' /proc/meminfo 2>&1
+  echo "== Qt plugins (every LoadNamedIcon error comes from missing icon support)"; ls "$B/plugins" 2>&1 | tr '\n' ' '; echo
+  ls -d "$D"/Sys/Resources "$D"/Sys/Themes "$D"/sys/Resources "$D"/sys/Themes 2>&1 | head -4
   echo "== dri nodes"; ls -l /dev/dri 2>&1
   echo "== dolphin data dir ($D)"; ls "$D" 2>&1 | head -8
   [ -e "$D/Sys/GC" ] || [ -e "$D/sys/GC" ] || echo "   WARNING: no Sys/GC under $D, Dolphin cannot boot a game without it (is the bundle old? rebuild dolphin.sqfs)"
 } >>"$LOG" 2>&1
+
+# cage may report 0 whatever happened to its client, so Dolphin runs through a tiny wrapper that records Dolphin's own
+# exit status (signal 11 = crash) in /run/galla/dolphin.rc, and forwards SIGTERM (Menu + Select) to it.
+WRAP=/run/galla/triforce-run.sh
+cat >"$WRAP" <<'WRAPEOF'
+#!/bin/sh
+"$@" &
+p=$!
+trap 'kill -TERM "$p" 2>/dev/null' TERM INT HUP
+wait "$p"; rc=$?
+while kill -0 "$p" 2>/dev/null; do wait "$p"; rc=$?; done
+echo "$rc" >/run/galla/dolphin.rc
+exit "$rc"
+WRAPEOF
+chmod 755 "$WRAP" 2>/dev/null
+QUICK=30   # a run that ends by itself sooner than this (seconds) did not really start
 
 run_once() {   # <mesa choice>
 	case "$1" in
@@ -163,25 +186,38 @@ run_once() {   # <mesa choice>
 	esac
 	echo "== try $1 ($(date '+%T' 2>/dev/null))" >>"$LOG"
 	if [ "$setup" = 1 ]; then
-		env $ov "$B/bin/cage" -- "$B/bin/dolphin-emu" -platform wayland -u "$U" >>"$LOG" 2>&1 &
+		env $ov "$B/bin/cage" -- sh "$WRAP" "$B/bin/dolphin-emu" -platform wayland -u "$U" >>"$LOG" 2>&1 &
 	else
-		env $ov "$B/bin/cage" -- "$B/bin/dolphin-emu" -platform wayland -b -e "$rom" -u "$U" $DLOG \
+		env $ov "$B/bin/cage" -- sh "$WRAP" "$B/bin/dolphin-emu" -platform wayland -b -e "$rom" -u "$U" $DLOG \
 			-C Logger.Options.WriteToFile=True >>"$LOG" 2>&1 &
 	fi
 	cp=$!
-	/usr/bin/galla-quitwatch "$cp" 2>>"$LOG" &
+	rm -f /run/galla/dolphin.rc
+	/usr/bin/galla-quitwatch "$cp" 2>/run/galla/quit.log &
 	qw=$!
 	ts="$(cut -d. -f1 /proc/uptime)"
-	wait "$cp" 2>/dev/null; rc=$?
+	wait "$cp" 2>/dev/null; crc=$?
 	kill "$qw" 2>/dev/null
-	echo "== try $1 ran $(( $(cut -d. -f1 /proc/uptime) - ts )) s" >>"$LOG"
+	el=$(( $(cut -d. -f1 /proc/uptime) - ts ))
+	cat /run/galla/quit.log >>"$LOG" 2>/dev/null
+	drc="$(cat /run/galla/dolphin.rc 2>/dev/null)"; case "$drc" in ''|*[!0-9]*) drc="" ;; esac
+	rc="${drc:-$crc}"
+	echo "== try $1 ran $el s; dolphin-emu exit status: ${drc:-unknown}; cage exit status: $crc" >>"$LOG"
 	{ echo "-- dolphin Logs/dolphin.log, last 80 lines"; tail -n 80 "$U/Logs/dolphin.log" 2>&1
 	  echo "-- kernel messages (gpu / oom / input)"; dmesg 2>/dev/null | grep -i -E "panfrost|mali|drm|oom|killed process|segfault" | tail -n 15
+	  echo "-- last 25 kernel messages"; dmesg 2>/dev/null | tail -n 25
 	} >>"$LOG" 2>&1
-	[ "$(( $(cut -d. -f1 /proc/uptime) - ts ))" -lt 30 ] && echo "NOTE: ended on its own after under 30 s with rc=$rc. rc 0 means Dolphin (or cage after SIGTERM from galla-quitwatch, see its line above) shut down normally, not a crash." >>"$LOG"
 	echo "== try $1 ended rc=$rc$([ "$rc" -gt 128 ] && echo " (killed by signal $((rc - 128)): 11 = SIGSEGV, 6 = SIGABRT, 4 = SIGILL, 7 = SIGBUS)")" >>"$LOG"
 	[ "$rc" -gt 128 ] && { echo "-- kernel messages"; dmesg 2>/dev/null | grep -i -E "dolphin|cage|segfault|unhandled|trap|panfrost|oom|killed process" | tail -n 8; } >>"$LOG" 2>&1
-	return "$rc"
+	# the player quit with Menu + Select: a normal end, whatever the exit status
+	grep -q "Menu+Select held" /run/galla/quit.log 2>/dev/null && return 0
+	[ "$rc" -ne 0 ] && return "$rc"
+	# a clean exit within seconds that nobody asked for: Dolphin stopped the game by itself. Not a success.
+	if [ "$setup" != 1 ] && [ "$el" -lt "$QUICK" ]; then
+		echo "NOTE: Dolphin stopped by itself after $el s with exit status 0 (no crash). triforce-dolphin.log has everything it logged before stopping." >>"$LOG"
+		return 98
+	fi
+	return 0
 }
 
 for t in $tries; do
@@ -189,7 +225,7 @@ for t in $tries; do
 	run_once "$t" && break
 	t1="$(cut -d. -f1 /proc/uptime)"
 	# cage/Dolphin died within seconds: a GPU-path problem is worth the next choice, a long run that ended is not
-	[ $((t1 - t0)) -ge 15 ] && break
+	[ $((t1 - t0)) -ge "$QUICK" ] && break
 done
 
 # --- restore governors, keep the log where a PC can read it
