@@ -1,5 +1,6 @@
 # Beta 0.10 Changelog
 
+MAME: add MAME core options
 Docs: fix CI build instructions, builds are manual-only (workflow_dispatch)
 Power: fix stale galla-power test and power-last.log docs
 Sleep: screen off before the sync; optional power-off after a long sleep (SLEEP_SHUTDOWN_MIN)

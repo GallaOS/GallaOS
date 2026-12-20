@@ -28,9 +28,9 @@ Libretro cores are in `br2-external/package/emulators/libretro/galla-core-<name>
 | Mega Drive, Master System, Game Gear, SG-1000, Sega CD | `.md` `.gen` `.smd` `.bin` `.sms` `.gg` `.sg` `.cue` `.chd` `.iso` | `genesis_plus_gx_libretro.so` | `galla-core-genesis-plus-gx` |
 | WonderSwan / Color | `.ws` `.pc2` `.wsc` | `mednafen_wswan_libretro.so` | `galla-core-wswan` |
 
-`board/rg-rotate/runtime-config/cores.conf` is the single map the launcher and `galla-session` read, one system per line:
+`board/rg-rotate/overlay/etc/galla/cores.conf` is the single map the launcher and `galla-session` read, one system per line:
 `system folder name | menu name | tag | core | extensions`. The folder name is what the launcher matches against folders in a path.
-To add a system: copy a `galla-core-*` directory, source its `Config.in` from `galla-cores/Config.in`, set `BR2_PACKAGE_GALLA_CORE_<NAME>=y` in `galla_defconfig`, and add a line to `cores.conf`.
+To add a system: copy a `galla-core-*` directory, source its `Config.in` from `galla-cores/Config.in`, set `BR2_PACKAGE_GALLA_CORE_<NAME>=y` in `galla_defconfig`, add a line to `cores.conf`, and add its settings to `coreopts.conf` (the coreinst test fails if a core has none).
 
 The Core choice in the options menu lists every core named in `cores.conf`, whatever the system.
 Core source revisions are pinned in each `galla-core-*.mk`; bump the revision there to update a core. Yabause is software-rendered and Saturn performance varies substantially by game and device. PICO-8 cartridges go in `ROMS:/roms/pico8/` (or any folder named `pico8`); FAKE-08 supports `.p8` and cartridge `.png` files. FAKE-08 is a compatibility implementation, not the official PICO-8 runtime.

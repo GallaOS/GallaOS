@@ -48,7 +48,7 @@ check "default names initramfs path when absent" "$($c default n64)" "$t/lib/mup
 
 # Every configured system must appear in the installer (its built-in core is
 # always listed); every optional catalog entry must refer to a configured system.
-repo_cores="$here/../../../../board/rg-rotate/runtime-config/cores.conf"
+repo_cores="$here/../../../../board/rg-rotate/overlay/etc/galla/cores.conf"
 if [ -f "$repo_cores" ]; then
 	CORES_CONF="$repo_cores" $c list >"$t/all-systems.list"
 	while IFS='|' read -r dir _ _ core _; do
@@ -63,7 +63,7 @@ if [ -f "$repo_cores" ]; then
 fi
 # Configuration > Emulators settings catalog (coreopts.conf): four fields per line, plain option keys, and every core it
 # names must be one the installer can list (a built-in core in cores.conf or an alternative in corelist.conf).
-repo_opts="$here/../../../../board/rg-rotate/runtime-config/coreopts.conf"
+repo_opts="$here/../../../../board/rg-rotate/overlay/etc/galla/coreopts.conf"
 if [ -f "$repo_opts" ] && [ -f "$repo_cores" ]; then
 	while IFS='|' read -r ocore okey olabel ovals extra; do
 		case "$ocore" in ''|'#'*) continue ;; esac
