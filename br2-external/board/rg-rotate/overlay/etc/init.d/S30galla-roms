@@ -40,12 +40,24 @@ find_boot() {
 }
 
 # The boot partition holds the kernel Image and DTB; it is remounted read-only below.
+# Mounted as early as possible (right after the card is found), independent of ROMS: a ROMS problem must not
+# take the GALLA partition away too. A failed mount is retried, then repaired with fsck.fat and retried once more.
 mount_boot() {
 	bp="$(find_boot "$1")" || { echo "galla-roms: no GALLA boot partition on $1" > /dev/kmsg 2>/dev/null; return 0; }
 	mkdir -p "$BOOT"
 	mountpoint -q "$BOOT" && return 0
-	mount -t vfat -o noatime,utf8,shortname=mixed "/dev/$bp" "$BOOT" 2>>/run/galla/boot-mount.log ||
-		echo "galla-roms: could not mount /dev/$bp on $BOOT (see boot-mount.log); cores on the boot partition are unavailable" > /dev/kmsg 2>/dev/null
+	: >/run/galla/boot-mount.log
+	# the device node can lag behind the sysfs entry for a moment
+	for i in 1 2 3 4 5 6 7 8 9 10; do [ -b "/dev/$bp" ] && break; sleep 0.2; done
+	for try in 1 2 3; do
+		mount -t vfat -o noatime,utf8,shortname=mixed "/dev/$bp" "$BOOT" 2>>/run/galla/boot-mount.log && return 0
+		# last resort before giving up: repair (a card pulled mid-write leaves the dirty bit set), then try again
+		if [ "$try" = 2 ] && command -v fsck.fat >/dev/null 2>&1; then
+			fsck.fat -a "/dev/$bp" >/run/galla/boot-fsck.log 2>&1
+		fi
+		sleep 1
+	done
+	echo "galla-roms: could not mount /dev/$bp on $BOOT (see boot-mount.log, boot-fsck.log); the GALLA partition is unavailable" > /dev/kmsg 2>/dev/null
 	return 0
 }
 
@@ -72,6 +84,8 @@ setup() {
 	echo 1024 > "/sys/class/block/$disk/queue/read_ahead_kb" 2>/dev/null
 	created=0; repaired=0
 
+	mount_boot "$disk"
+
 	if pn="$(find_roms "$disk")"; then
 		part=/dev/$pn
 	else
@@ -96,8 +110,6 @@ setup() {
 		fi
 		created=1
 	fi
-
-	mount_boot "$disk"
 
 	: >/run/galla/mount.log
 	if ! mount_roms; then
