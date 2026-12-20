@@ -5,7 +5,7 @@ and updating an existing installation.
 
 ## Build
 
-Push to `main`, open a PR, or run **Actions > Build GallaOS** (enter a GallaOS version such as `0.4`; the kernel repo/ref are optional inputs). Push a tag like `v0.1` to publish a release. The workflow fails with `Buildroot did not accept: <option>` if `galla_defconfig` contains an option the Buildroot version doesn't know.
+Builds are started by hand from the **Actions** tab; nothing runs on push or pull request. Run **Build GallaOS Development** for a test build (enter a GallaOS version such as `0.4`; the kernel repo/ref are optional inputs), or **GallaOS - Build and Publish Release** to publish a release (it tags `v<version>` unless you give a `release_tag`, and can mark it as a pre-release). The workflow fails with `Buildroot did not accept: <option>` if `galla_defconfig` contains an option the Buildroot version doesn't know.
 
 Artifacts: `Image`, `ums512-rg-rotate.dtb`, `rootfs.squashfs`, `galla-sdcard.img.gz`, `update.tar`, `SHA256SUMS`. Builds are stamped `<version>-<date>-<commit>` into `/etc/galla-release`.
 

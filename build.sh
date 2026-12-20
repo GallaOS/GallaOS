@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Native Linux / WSL build entry point. Mirrors .github/workflows/build.yml.
+# Native Linux / WSL build entry point. Mirrors .github/workflows/build-dev.yml.
 set -Eeuo pipefail
 
 ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
