@@ -11,6 +11,14 @@ After every game, `ROMS:/galla/retroarch-last.log` holds the DRM nodes, GPU/disp
 
 Other per-device files in `ROMS:/galla/`: `env.sh`, `retroarch-user.cfg` (e.g. `input_joypad_driver = "sdl2"`), `serialpad.conf`, `asound.state`.
 
+## Card stopped booting after it was in a Windows PC
+
+Older cards had `GALLA` as a Microsoft basic-data partition that was bootable only through the GPT "legacy BIOS bootable" flag. Windows rewrites the GPT and clears that flag, so U-Boot no longer boots the card. New images make `GALLA` an EFI System Partition, which Windows leaves alone (it just does not show a drive letter for it; copy your files to `ROMS`). To repair an existing card without reflashing, run as Administrator with the card in the PC (`N` is the card's disk number in Disk Management):
+
+    py scripts\fix-sdcard.py \\.\PhysicalDriveN
+
+On Linux: `sudo python3 scripts/fix-sdcard.py /dev/sdX`. Nothing but partition 2's GPT entry changes. Verify with `check-sdcard.py`.
+
 ## Boots Android instead of GallaOS
 
 The custom SPL boots the card only when it finds a GPT partition named exactly `uboot` on it (it checks the GPT signature and the partition name, nothing else); in every other case it silently boots the eMMC, which is stock Android. So Android means "the SPL did not take the card", not a kernel problem. Check, in this order:

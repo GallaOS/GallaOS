@@ -9,7 +9,8 @@
 # primary GPT (or the backup one at the last LBA) and looks for a partition NAMED "uboot" (it checks the GPT signature and that
 # the header's own LBA is right, no CRC). Only then does it load U-Boot from that partition; in every other case it silently
 # boots the eMMC, i.e. stock Android. The DHTB header of that U-Boot (SHA-256 of the payload) is verified by the BootROM/SPL.
-import hashlib, struct, subprocess, shutil, sys
+import hashlib, struct, subprocess, shutil, sys, uuid
+ESP = uuid.UUID("C12A7328-F81F-11D2-BA4B-00A0C93EC93B")
 
 SECT = 512
 bad = 0
@@ -52,12 +53,15 @@ else:
 ent_lba, nent, esz = struct.unpack_from("<QII", hdr, 0x48)
 data = read(ent_lba, max(1, (min(nent, 128) * esz + SECT - 1) // SECT))
 parts = []
+ptypes = {}
 for i in range(min(nent, 128)):
     e = data[i * esz:(i + 1) * esz]
     if len(e) < 128 or e[:16] == b"\0" * 16: continue
     first, last_ = struct.unpack_from("<QQ", e, 32)
     name = e[56:128].decode("utf-16le", "replace").split("\0")[0]
+    attrs, = struct.unpack_from("<Q", e, 48)
     parts.append((i + 1, name, first, last_))
+    ptypes[i + 1] = (uuid.UUID(bytes_le=e[:16]), attrs)
 for n, name, a, b in parts:
     print(f"        p{n}: {name!r:14} LBA {a}-{b}  ({(b - a + 1) * SECT // (1024 * 1024)} MiB)")
 
@@ -93,6 +97,15 @@ if not p2:
     fail("no partition 2: U-Boot scans mmc 1:2 for /extlinux/extlinux.conf")
 else:
     n, name, a, b = p2
+    ptype, attrs = ptypes[2]
+    if ptype == ESP:
+        ok("p2 is an EFI System Partition (U-Boot boots it; survives a Windows PC)")
+    elif attrs & 4:
+        fail("p2 is only bootable through the legacy-BIOS-bootable flag. Windows removes that flag when it mounts the card, "
+             "which is why a card stops booting after it has been in a PC. Run scripts/fix-sdcard.py on it (or rebuild the image)")
+    else:
+        fail("p2 is neither an EFI System Partition nor flagged bootable: U-Boot will not boot from it "
+             "(this is what a Windows PC does to an older card). Run scripts/fix-sdcard.py on it")
     if name != "GALLA": warn(f"p2 is named {name!r}, GallaOS names it \"GALLA\" (U-Boot only cares that it is partition 2)")
     bs = read(a)
     if bs[510:512] != b"\x55\xaa" or b"FAT" not in bs[0x52:0x5a] + bs[0x36:0x3b]:
