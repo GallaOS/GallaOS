@@ -12,7 +12,7 @@ rc=0
 warn() { echo "check-display: warning: $*" >&2; }
 fail() { echo "check-display: ERROR: $*" >&2; rc=1; }
 
-cfg="$(find "$OUT/build" -maxdepth 2 -name .config -path '*/linux-*' ! -path '*headers*' 2>/dev/null | head -n1)"
+cfg="$(find "$OUT/build" -maxdepth 2 -name .config -path '*/linux-*' ! -path '*headers*' -print -quit 2>/dev/null)"
 if [ -z "$cfg" ]; then
 	warn "kernel .config not found under $OUT/build, skipping the kernel checks"
 else
@@ -25,7 +25,7 @@ else
 	grep -qE '^CONFIG_DRM_PANEL_[A-Z0-9_]+=[ym]' "$cfg" || warn "no CONFIG_DRM_PANEL_* driver enabled: unless the DTB uses panel-simple, the RG Rotate panel is not driven"
 fi
 
-dtb="$(find "$OUT/images" -name 'ums512-rg-rotate.dtb' -type f 2>/dev/null | head -n1)"
+dtb="$(find "$OUT/images" -name 'ums512-rg-rotate.dtb' -type f -print -quit 2>/dev/null)"
 if [ -n "$dtb" ] && command -v dtc >/dev/null 2>&1; then
 	dts="$(dtc -I dtb -O dts "$dtb" 2>/dev/null)"
 	for n in dpu dsi panel; do
