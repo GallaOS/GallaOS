@@ -237,6 +237,9 @@ static void sleep_now(int automatic)
 		fprintf(stderr, "galla-power: resumed\n");
 		run("post", NULL);
 		state = AWAKE;
+	} else if (rc == 4) {                                       /* slept past SLEEP_SHUTDOWN_MIN: galla-suspend has started a power-off, do not wake the screen */
+		fprintf(stderr, "galla-power: sleep timeout, powering off\n");
+		state = SOFT;
 	} else {
 		fprintf(stderr, "galla-power: no deep suspend (%d), soft sleep until the next press\n", rc);
 		state = SOFT;

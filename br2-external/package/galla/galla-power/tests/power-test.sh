@@ -64,6 +64,31 @@ newenv; echo 0 >"$e/bl/bl0/brightness"
 sh "$S" pre; sh "$S" deep; sh "$S" post
 check "brightness stays 0 (the launcher lifts it itself)" "[ \"\$(cat $e/bl/bl0/brightness)\" = 0 ]"
 
+echo "== galla-suspend, sleep timeout (RTC alarm, then power off)"
+mkdir -p "$tmp/bin"
+printf '#!/bin/sh\necho ran >"$GALLA_RUN/poweroff.ran"\n' >"$tmp/bin/fakeoff"; chmod +x "$tmp/bin/fakeoff"
+rtcenv() { newenv; mkdir -p "$e/rtc/rtc0"; : >"$e/rtc/rtc0/wakealarm"; echo 100 >"$e/uptime"
+	export GALLA_RTC="$e/rtc" GALLA_UPTIME="$e/uptime" GALLA_POWEROFF=fakeoff; }
+rtcenv; echo 'SLEEP_SHUTDOWN_MIN=60' >"$e/etc/power.conf"
+ra=$(spawn retroarch); sleep 0.2
+sh "$S" pre; echo 3700 >"$e/uptime"                      # the alarm fired: an hour passed
+sh "$S" deep; rc=$?
+check "timeout: deep exits 4 and powers off" "[ $rc -eq 4 ] && [ -f $e/run/poweroff.ran ]"
+check "timeout: the frozen game is let run so it can handle SIGTERM" "[ \"\$(state_of $ra)\" != T ]"
+check "timeout: screen stays dark" "[ \"\$(cat $e/bl/bl0/brightness)\" = 0 ]"
+check "timeout: alarm cleared again" "[ \"\$(cat $e/rtc/rtc0/wakealarm)\" = 0 ]"
+kill $ra 2>/dev/null
+rtcenv; echo 'SLEEP_SHUTDOWN_MIN=60' >"$e/etc/power.conf"
+ra=$(spawn retroarch); sleep 0.2
+sh "$S" pre; echo 160 >"$e/uptime"                       # woken by the button after a minute
+sh "$S" deep; rc=$?; sh "$S" post
+check "timeout: a short sleep wakes normally, no power-off" "[ $rc -eq 0 ] && [ ! -f $e/run/poweroff.ran ] && [ \"\$(cat $e/rtc/rtc0/wakealarm)\" = 0 ]"
+kill $ra 2>/dev/null
+rtcenv                                                       # SLEEP_SHUTDOWN_MIN unset: the alarm is never touched
+sh "$S" pre; sh "$S" deep; sh "$S" post
+check "timeout: off by default (no alarm armed)" "[ ! -s $e/rtc/rtc0/wakealarm ] && [ ! -f $e/run/poweroff.ran ]"
+unset GALLA_RTC GALLA_UPTIME GALLA_POWEROFF
+
 echo "== galla-suspend, update running"
 newenv
 up=$(spawn galla-update); ra=$(spawn retroarch); sleep 0.2
