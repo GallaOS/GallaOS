@@ -98,14 +98,11 @@ if not p2:
 else:
     n, name, a, b = p2
     ptype, attrs = ptypes[2]
-    if ptype == ESP:
-        ok("p2 is an EFI System Partition (U-Boot boots it; survives a Windows PC)")
-    elif attrs & 4:
-        fail("p2 is only bootable through the legacy-BIOS-bootable flag. Windows removes that flag when it mounts the card, "
-             "which is why a card stops booting after it has been in a PC. Run scripts/fix-sdcard.py on it (or rebuild the image)")
+    if ptype == ESP or attrs & 4:
+        ok("p2 is bootable for U-Boot (%s)" % ("EFI System Partition" if ptype == ESP else "legacy-BIOS-bootable flag set"))
     else:
-        fail("p2 is neither an EFI System Partition nor flagged bootable: U-Boot will not boot from it "
-             "(this is what a Windows PC does to an older card). Run scripts/fix-sdcard.py on it")
+        fail("p2 is neither an EFI System Partition nor flagged bootable: U-Boot will not boot from it. "
+             "Run scripts/fix-sdcard.py on it")
     if name != "GALLA": warn(f"p2 is named {name!r}, GallaOS names it \"GALLA\" (U-Boot only cares that it is partition 2)")
     bs = read(a)
     if bs[510:512] != b"\x55\xaa" or b"FAT" not in bs[0x52:0x5a] + bs[0x36:0x3b]:

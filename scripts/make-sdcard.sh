@@ -12,14 +12,11 @@ ALLOW_NO_UBOOT="${ALLOW_NO_UBOOT:-0}"
 UBOOT_MB="${UBOOT_MB:-16}"
 # Size of the GALLA boot partition. Empty = work it out from what goes on it (see below).
 BOOT_MB="${BOOT_MB:-}"
-# EFI System Partition. U-Boot's extlinux scan only boots a partition that is an ESP or has the GPT
-# "legacy BIOS bootable" attribute (bit 2). That attribute is NOT something Windows knows about: as soon as
-# the card is mounted on a Windows PC, Windows rewrites the GPT entries of basic-data partitions and drops
-# it, and the card stops booting. The partition TYPE survives, so GALLA is an ESP. The side effect is that
-# Windows hides GALLA (no drive letter), which is what we want: ROMS is the partition to copy files to.
-# Override with the basic-data GUID if you really need GALLA visible on a PC (the card then breaks on Windows):
-# BOOT_TYPE=EBD0A0A2-B9E5-4433-87C0-68B6B72699C7
-BOOT_TYPE="${BOOT_TYPE:-C12A7328-F81F-11D2-BA4B-00A0C93EC93B}"
+# GALLA partition type. Microsoft basic data (default) shows up as a drive on Windows and Android.
+# U-Boot's extlinux scan boots a partition that is an EFI System Partition OR has the GPT "legacy BIOS bootable"
+# attribute (bit 2), which is set below. An ESP also boots but is hidden from Windows and Android:
+# BOOT_TYPE=C12A7328-F81F-11D2-BA4B-00A0C93EC93B
+BOOT_TYPE="${BOOT_TYPE:-EBD0A0A2-B9E5-4433-87C0-68B6B72699C7}"
 CMDLINE="${CMDLINE:-console=tty0 quiet loglevel=0 root=PARTLABEL=GALLASYS rootfstype=squashfs ro rootwait init=/usr/sbin/galla-preinit}"
 
 MiB=$((1024 * 1024))
@@ -94,7 +91,7 @@ truncate -s "$((TOTAL * MiB))" "$OUT"
   fi
   echo "start=$((P2 * MiB / 512)), size=$((BOOT_MB * MiB / 512)), type=$BOOT_TYPE, name=\"GALLA\", attrs=\"LegacyBIOSBootable\""
   # (sfdisk silently ignores the plain "bootable" keyword on GPT, so the legacy-BIOS-bootable attribute is set explicitly.
-  # It is only a second line of defence: the ESP type is what keeps the card bootable after a Windows PC has touched it.)
+  # It is what makes U-Boot boot a basic-data GALLA.)
   # Linux filesystem type
   echo "start=$((SYS_START * MiB / 512)), size=$((SYS_MB * MiB / 512)), type=0FC63DAF-8483-4772-8E79-3D69D8477DE4, name=\"GALLASYS\""
 } | sfdisk "$OUT" >/dev/null

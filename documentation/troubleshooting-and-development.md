@@ -13,11 +13,9 @@ Other per-device files in `ROMS:/galla/`: `env.sh`, `retroarch-user.cfg` (e.g. `
 
 ## Card stopped booting after it was in a Windows PC
 
-Older cards had `GALLA` as a Microsoft basic-data partition that was bootable only through the GPT "legacy BIOS bootable" flag. Windows rewrites the GPT and clears that flag, so U-Boot no longer boots the card. New images make `GALLA` an EFI System Partition, which Windows leaves alone (it just does not show a drive letter for it; copy your files to `ROMS`). To repair an existing card without reflashing, run as Administrator with the card in the PC (`N` is the card's disk number in Disk Management):
-
-    py scripts\fix-sdcard.py \\.\PhysicalDriveN
-
-On Linux: `sudo python3 scripts/fix-sdcard.py /dev/sdX`. Nothing but partition 2's GPT entry changes. Verify with `check-sdcard.py`.
+Run `scripts/dump-gpt.py` on the card before and after it has been in the PC and compare the two outputs; the difference is what the PC changed
+(`py scripts\\dump-gpt.py \\\\.\\PhysicalDriveN` as Administrator, N = the card's disk number in Disk Management; Linux: `sudo python3 scripts/dump-gpt.py /dev/sdX`).
+`scripts/fix-sdcard.py` re-flags GALLA as bootable without reflashing.
 
 ## Boots Android instead of GallaOS
 

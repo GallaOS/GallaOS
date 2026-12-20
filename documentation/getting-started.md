@@ -47,7 +47,7 @@ gunzip galla-sdcard.img.gz
 sudo dd if=galla-sdcard.img of=/dev/sdX bs=4M conv=fsync status=progress
 ```
 
-GPT layout: p1 = 16 MiB raw `uboot` slot, p2 = 256 MiB FAT32 `GALLA` (an EFI System Partition, so Windows hides it and cannot un-flag it; bootable: `/Image`, DTB, `/extlinux/extlinux.conf`); `ROMS` is created in the free space on first boot. **U-Boot scans `mmc 1:2`, so `GALLA` must stay partition 2.**
+GPT layout: p1 = 16 MiB raw `uboot` slot, p2 = 256 MiB FAT32 `GALLA` (bootable: `/Image`, DTB, `/extlinux/extlinux.conf`); `ROMS` is created in the free space on first boot. **U-Boot scans `mmc 1:2`, so `GALLA` must stay partition 2.**
 
 The stock SPL never boots from the SD card, so you need a custom SPL on the eMMC (one-time, e.g. beebono's SPL flasher or GammaOS Nano 1.4+) and a `uboot` partition on the card. `make-sdcard.sh` refuses to build without `UBOOT_IMG` (CI downloads one via the `uboot_url` input). An empty `uboot` partition hangs the device. `ALLOW_NO_UBOOT=1` skips it, only useful if your eMMC U-Boot already scans the SD card.
 

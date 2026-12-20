@@ -1,19 +1,22 @@
 #!/usr/bin/env python3
 # Repair a GallaOS SD card (or .img) that stopped booting after it was in a Windows PC.
 # Windows drops the GPT "legacy BIOS bootable" flag from the GALLA partition; U-Boot then refuses to boot it.
-# This sets GALLA (partition 2) to the EFI System Partition type, which Windows leaves alone, and sets the flag again.
+# This sets the flag on GALLA (partition 2) again and sets its type: "basic" = Microsoft basic data (visible on Windows and
+# Android, the default) or "esp" = EFI System Partition (always bootable, but hidden from Windows and Android).
 # Only the GPT entry of partition 2 changes (in the primary AND the backup table, CRCs recomputed). No file is touched.
 #
-#   Windows (PowerShell/cmd as Administrator, card is "Disk N" in Disk Management):  py fix-sdcard.py \\.\PhysicalDriveN
+#   Windows (PowerShell/cmd as Administrator, card is "Disk N" in Disk Management):  py fix-sdcard.py \\.\PhysicalDriveN [basic|esp]
 #   Linux  (sudo):                                                                    python3 fix-sdcard.py /dev/sdX
 #   an image:                                                                         python3 fix-sdcard.py galla-sdcard.img
 import struct, sys, uuid, zlib
 
 SECT = 512
 ESP = uuid.UUID("C12A7328-F81F-11D2-BA4B-00A0C93EC93B")
+BASIC = uuid.UUID("EBD0A0A2-B9E5-4433-87C0-68B6B72699C7")
 
-if len(sys.argv) != 2:
-    sys.exit("usage: fix-sdcard.py <device-or-image>")
+if len(sys.argv) not in (2, 3) or (len(sys.argv) == 3 and sys.argv[2] not in ("basic", "esp")):
+    sys.exit("usage: fix-sdcard.py <device-or-image> [basic|esp]")
+TYPE = ESP if sys.argv[2:] == ["esp"] else BASIC
 try:
     f = open(sys.argv[1], "r+b", buffering=0)
 except OSError as e:
@@ -40,7 +43,7 @@ def patch(lba):
     name = e[56:128].decode("utf-16le", "replace").split("\0")[0]
     if name != "GALLA":
         sys.exit(f"partition 2 is named {name!r}, not GALLA: this does not look like a GallaOS card, nothing changed")
-    e[0:16] = ESP.bytes_le
+    e[0:16] = TYPE.bytes_le
     struct.pack_into("<Q", e, 48, struct.unpack_from("<Q", e, 48)[0] | 4)
     tbl[esz:2 * esz] = e
     struct.pack_into("<I", h, 0x58, zlib.crc32(bytes(tbl[:nent * esz])) & 0xFFFFFFFF)
@@ -60,4 +63,4 @@ if backup > 1 and patch(backup):
 else:
     print("fixed primary GPT (no backup header found)")
 f.flush()
-print("Done: GALLA is now an EFI System Partition. Run scripts/check-sdcard.py on the card to confirm, then put it back in the device.")
+print(f"Done: GALLA is now {'an EFI System Partition (hidden on Windows)' if TYPE == ESP else 'a basic-data partition (visible on Windows)'} and flagged bootable. Run scripts/check-sdcard.py on the card to confirm, then put it back in the device.")
