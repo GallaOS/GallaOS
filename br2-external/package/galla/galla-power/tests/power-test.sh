@@ -14,7 +14,7 @@ check() { if eval "$2"; then ok "$1"; else bad "$1"; fi; }
 ${CC:-gcc} -Wall -Wextra -O2 -o "$tmp/galla-power" "$here/../src/galla-power.c" || exit 1
 mkdir -p "$tmp/bin"
 for name in retroarch galla-update galla-scraper; do cp "$(command -v sleep)" "$tmp/bin/$name"; done
-cp "$(command -v sh)" "$tmp/bin/mustard-ui"
+cp "$(command -v sh)" "$tmp/bin/xenon-ui"
 
 state_of() { awk '{print $3}' "/proc/$1/stat" 2>/dev/null; }
 spawn() { "$tmp/bin/$1" 300 >/dev/null 2>&1 & echo $! >>"$tmp/pids"; echo $!; }
@@ -46,7 +46,7 @@ sh "$S" post
 check "post: game running again" "[ \"\$(state_of $ra)\" != T ]"
 check "post: brightness restored" "[ \"\$(cat $e/bl/bl0/brightness)\" = 80 ]"
 check "post: sleep time accounted" "[ -f $e/run/suspended.total ]"
-check "post: log copied to the card" "[ -s $e/roms/galla/power-last.log ]"
+check "post: log copied to the card" "[ -s $e/roms/logs/power-last.log ]"
 kill $ra 2>/dev/null
 
 echo "== galla-suspend, kernel without suspend (soft sleep)"
@@ -98,7 +98,7 @@ kill $up $ra 2>/dev/null
 
 echo "== galla-suspend, launcher wake-up signal"
 newenv
-"$tmp/bin/mustard-ui" -c "trap 'echo woke >$e/woke' USR1; while :; do sleep 0.1; done" >/dev/null 2>&1 & ui=$!; echo $ui >>"$tmp/pids"
+"$tmp/bin/xenon-ui" -c "trap 'echo woke >$e/woke' USR1; while :; do sleep 0.1; done" >/dev/null 2>&1 & ui=$!; echo $ui >>"$tmp/pids"
 sleep 0.3
 sh "$S" pre; sh "$S" deep; sh "$S" post; sleep 0.5
 check "no ui.pid: launcher is not signalled" "[ ! -f $e/woke ]"
