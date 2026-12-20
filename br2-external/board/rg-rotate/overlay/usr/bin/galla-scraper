@@ -116,6 +116,7 @@ lr_system() {
 		saturn) echo "Sega - Saturn" ;;
 		n64) echo "Nintendo - Nintendo 64" ;;
 		dreamcast) echo "Sega - Dreamcast" ;;
+		psp) echo "Sony - PlayStation Portable" ;;
 	esac
 }
 
@@ -156,6 +157,7 @@ lb_system() {
 		saturn) echo "Sega Saturn" ;;
 		n64) echo "Nintendo 64" ;;
 		dreamcast) echo "Sega Dreamcast" ;;
+		psp) echo "Sony PSP" ;;
 		neogeo) echo "SNK Neo Geo AES;SNK Neo Geo MVS;Arcade" ;;
 		triforce) echo "Sega Triforce;Arcade" ;;
 		model1) echo "Sega Model 1;Arcade" ;;

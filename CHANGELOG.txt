@@ -1,7 +1,8 @@
 # Beta 0.10 Changelog
 
+PPSSPP: add PSP support using PPSSPP core
 MAME: add MAME core options
-Docs: fix CI build instructions, builds are manual-only (workflow_dispatch)
+Docs: fix CI build instructions, builds are manual-only
 Power: fix stale galla-power test and power-last.log docs
-Sleep: screen off before the sync; optional power-off after a long sleep (SLEEP_SHUTDOWN_MIN)
+Sleep: screen off before the sync; optional power-off after a long sleep
 In-gamemenu: use the galla-gamemenu side-menu overlay instead of its own built-in menu

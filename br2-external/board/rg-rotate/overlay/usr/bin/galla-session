@@ -300,7 +300,7 @@ while :; do
 		# N64, Dreamcast and Dolphin (Triforce) cores: have galla-input-cfg also bind the left stick to the d-pad's real source
 		# (see the N64, Dreamcast and Triforce profiles below)
 		stick=0
-		case "${core##*/}" in mupen64plus_next_libretro.so|parallel_n64_libretro.so|flycast_libretro.so|dolphin_libretro.so|mame_libretro.so|supermodel_libretro.so) stick=1 ;; esac
+		case "${core##*/}" in mupen64plus_next_libretro.so|parallel_n64_libretro.so|flycast_libretro.so|ppsspp_libretro.so|dolphin_libretro.so|mame_libretro.so|supermodel_libretro.so) stick=1 ;; esac
 		pin_big=0
 		tf_fps=""
 		# galla-input-cfg reads sysfs, runs awk and may reload udev rules; its answer only changes when the pad, the first-boot
@@ -590,6 +590,31 @@ SHEOF
 						'reicast_alpha_sorting = "per-triangle (normal)"' 'reicast_anisotropic_filtering = "off"' \
 						'reicast_texupscale = "1"' 'reicast_enable_rttb = "disabled"' 'reicast_emulate_framebuffer = "disabled"' \
 						'reicast_pvr2_filtering = "disabled"' 'reicast_gdrom_fast_loading = "enabled"'; do
+						grep -q "^${kv%% *}[ =]" "$sopt" 2>/dev/null || printf '%s\n' "$kv" >>"$sopt" 2>/dev/null
+					done
+					cfg_set core_options_path "$sopt"
+				fi
+				;;
+			# Sony PSP (PPSSPP, OpenGL ES renderer, arm64 JIT). The PSP's analog nub is what most games steer with, which this pad
+			# does not have, so the D-pad also drives the left stick (GALLA_STICK_FROM_DPAD=1 above). The JIT is one heavy
+			# thread, so RetroArch is pinned to the two fast Cortex-A75 cores like Dreamcast (GALLA_CPUS overrides it).
+			# Core options: native 480x272 (the screen is small and the Mali-G52 is the limit), the OpenGL backend,
+			# JIT, auto frame skip, and buffer effects on (off breaks some games; switch it on from Configuration >
+			# Emulators if a game is too slow). PPSSPP needs no BIOS, but its asset folder must be in ROMS:/bios/PPSSPP:
+			# it is copied there from /usr/share/galla/ppsspp when missing (ROMS:/bios is FAT, so a copy, not a link).
+			# Edit ROMS:/galla/psp-core-options.cfg from a PC; a key you changed is kept. Delete it for the defaults.
+			ppsspp_libretro.so)
+				cfg_set audio_latency 96
+				pin_big=1
+				if [ ! -f /mnt/ROMS/bios/PPSSPP/ppge_atlas.zim ] && [ -d /usr/share/galla/ppsspp ]; then
+					mkdir -p /mnt/ROMS/bios/PPSSPP 2>/dev/null && cp -r /usr/share/galla/ppsspp/. /mnt/ROMS/bios/PPSSPP/ 2>/dev/null
+				fi
+				sopt=/mnt/ROMS/galla/psp-core-options.cfg
+				[ -f "$sopt" ] || : >"$sopt" 2>/dev/null
+				if [ -f "$sopt" ]; then
+					for kv in 'ppsspp_backend = "opengl"' 'ppsspp_cpu_core = "JIT"' 'ppsspp_internal_resolution = "480x272"' \
+						'ppsspp_auto_frameskip = "enabled"' 'ppsspp_frameskip = "disabled"' 'ppsspp_skip_buffer_effects = "disabled"' \
+						'ppsspp_fast_memory = "enabled"' 'ppsspp_texture_filtering = "auto"' 'ppsspp_inflight_frames = "Up to 1"'; do
 						grep -q "^${kv%% *}[ =]" "$sopt" 2>/dev/null || printf '%s\n' "$kv" >>"$sopt" 2>/dev/null
 					done
 					cfg_set core_options_path "$sopt"
