@@ -1,5 +1,6 @@
 # Beta 0.10 Changelog
 
+Update: make the tar listing check locale-independent
 Update: mark dev builds "-dev" so the updater offers the matching release
 Build: fix galla-coreinst Kconfig
 PPSSPP: add PSP support using PPSSPP core

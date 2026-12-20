@@ -10,7 +10,10 @@ echo dtb > img/ums512-rg-rotate.dtb
 head -c 3000000 /dev/urandom > img/rootfs.squashfs; printf 'hsqs' | dd of=img/rootfs.squashfs conv=notrunc 2>/dev/null
 bash "$ROOT/scripts/make-update.sh" img update.tar 9.9 >/dev/null
 mkdir x; tar -xf update.tar -C x; (cd x && sha256sum -c SHA256SUMS >/dev/null)
-tar -tf update.tar | sort | tr '\n' ' ' | grep -qx 'Image SHA256SUMS VERSION rootfs.squashfs ums512-rg-rotate.dtb ' || { echo "unexpected tar contents"; exit 1; }
+# C locale so the order is the same everywhere (en_US.UTF-8 sorts case-insensitively), and a variable instead of grep -q in a
+# pipeline (under pipefail grep exiting early can make the writer die of SIGPIPE and fail the whole pipeline)
+listing="$(tar -tf update.tar | LC_ALL=C sort | tr '\n' ' ')"
+[ "$listing" = 'Image SHA256SUMS VERSION rootfs.squashfs ums512-rg-rotate.dtb ' ] || { echo "unexpected tar contents: $listing"; exit 1; }
 head -c 8M /dev/urandom > dev.img
 cp x/rootfs.squashfs expected.bin
 sum="$(sha256sum < x/rootfs.squashfs | cut -d' ' -f1)"
