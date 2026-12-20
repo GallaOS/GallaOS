@@ -14,7 +14,7 @@ VERSION="${3:?usage: make-update.sh <buildroot images dir> <out update.tar> <ver
 DTB="${DTB:-ums512-rg-rotate.dtb}"
 
 KERNEL="$IMAGES/Image"
-DTBFILE="$(find "$IMAGES" -name "$DTB" | head -n1)"
+DTBFILE="$(find "$IMAGES" -type f -name "$DTB" -print -quit)"
 ROOTFS="$IMAGES/rootfs.squashfs"
 [ -f "$KERNEL" ]  || { echo "missing $KERNEL" >&2; exit 1; }
 [ -n "$DTBFILE" ] && [ -f "$DTBFILE" ] || { echo "missing $DTB under $IMAGES" >&2; exit 1; }

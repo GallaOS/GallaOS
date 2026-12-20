@@ -20,7 +20,7 @@ CMDLINE="${CMDLINE:-console=tty0 quiet loglevel=0 root=PARTLABEL=GALLASYS rootfs
 
 MiB=$((1024 * 1024))
 KERNEL="$IMAGES/Image"
-DTBFILE="$(find "$IMAGES" -name "$DTB" | head -n1)"
+DTBFILE="$(find "$IMAGES" -type f -name "$DTB" -print -quit)"
 [ -f "$KERNEL" ]  || { echo "missing $KERNEL" >&2; exit 1; }
 [ -f "$DTBFILE" ] || { echo "missing $DTB under $IMAGES" >&2; exit 1; }
 
