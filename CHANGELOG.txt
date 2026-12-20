@@ -1,5 +1,6 @@
 # Beta 0.10 Changelog
 
+SSH: enable Dropbear in the build and log why it fails to start
 Boot: make GALLA an ESP so cards survive a Windows PC
 Boot: set the legacy-BIOS-bootable attribute on GALLA
 Init: mount GALLA independently of ROMS, with retry and fsck

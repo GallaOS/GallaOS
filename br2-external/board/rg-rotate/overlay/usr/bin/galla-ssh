@@ -41,16 +41,23 @@ apply_hash() {
 	grep -qx /bin/sh /etc/shells 2>/dev/null || echo /bin/sh >> /etc/shells
 }
 
+# Why the last start failed, for the launcher and for ROMS:/logs/ssh.log
+LOG=$RUN/ssh.log
+fail() { echo "galla-ssh: $1" >> "$LOG"; cp -f "$LOG" /mnt/ROMS/logs/ssh.log 2>/dev/null; return "$2"; }
+
 start() {
+	: > "$LOG"
 	haspass || return 2
-	[ -d /mnt/ROMS/galla ] || return 1
+	[ -d /mnt/ROMS/galla ] || fail "ROMS is not mounted (no /mnt/ROMS/galla)" 1
+	command -v dropbear >/dev/null 2>&1 && command -v dropbearkey >/dev/null 2>&1 ||
+		fail "dropbear is not in this build (BR2_PACKAGE_DROPBEAR must be enabled)" 4
 	mkdir -p "$GDIR" /etc/dropbear
-	apply_hash || return 1
-	[ -s "$KEY" ] || dropbearkey -t ed25519 -f "$KEY" >/dev/null 2>&1 || return 1
+	apply_hash || fail "could not apply the saved password hash" 1
+	[ -s "$KEY" ] || dropbearkey -t ed25519 -f "$KEY" >>"$LOG" 2>&1 || fail "dropbearkey failed" 1
 	running && return 0
 	rm -f "$PIDF"
-	# -E log to stderr (dropped); -r host key; -p port; -P pidfile.  Password login only (no key files on a FAT card).
-	dropbear -r "$KEY" -p "$PORT" -P "$PIDF" >/dev/null 2>&1 || return 1
+	# -E log to stderr (kept in $LOG); -r host key; -p port; -P pidfile.  Password login only (no key files on a FAT card).
+	dropbear -E -r "$KEY" -p "$PORT" -P "$PIDF" >>"$LOG" 2>&1 || fail "dropbear failed to start" 1
 	return 0
 }
 
