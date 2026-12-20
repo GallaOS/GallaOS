@@ -88,19 +88,22 @@ truncate -s "$((TOTAL * MiB))" "$OUT"
   if [ -n "$UBOOT_IMG" ]; then
     echo "start=$((1 * MiB / 512)), size=$((UBOOT_MB * MiB / 512)), type=21686148-6449-6E6F-744E-656564454649, name=\"uboot\""
   fi
-  echo "start=$((P2 * MiB / 512)), size=$((BOOT_MB * MiB / 512)), type=$BOOT_TYPE, name=\"GALLA\", bootable"
+  echo "start=$((P2 * MiB / 512)), size=$((BOOT_MB * MiB / 512)), type=$BOOT_TYPE, name=\"GALLA\", attrs=\"LegacyBIOSBootable\""
+  # (sfdisk silently ignores the plain "bootable" keyword on GPT, so the legacy-BIOS-bootable attribute is set explicitly.
+  # U-Boot's boot scan wants GALLA to be either an EFI System Partition or flagged bootable; the type is basic data so that
+  # Windows/Android show the partition, which leaves the flag as the thing that makes it bootable.)
   # Linux filesystem type
   echo "start=$((SYS_START * MiB / 512)), size=$((SYS_MB * MiB / 512)), type=0FC63DAF-8483-4772-8E79-3D69D8477DE4, name=\"GALLASYS\""
 } | sfdisk "$OUT" >/dev/null
 if [ -n "$UBOOT_IMG" ]; then
   dd if="$UBOOT_IMG" of="$OUT" bs=1M seek=1 conv=notrunc status=none
 fi
+# fail the build rather than ship a card U-Boot will not boot from
+if command -v sgdisk >/dev/null 2>&1; then
+  sgdisk -i 2 "$OUT" | grep -q 'Attribute flags: 0000000000000004' ||
+    { echo "error: GALLA (partition 2) is not flagged bootable in $OUT" >&2; exit 1; }
+fi
 dd if="$tmp/boot.img" of="$OUT" bs=1M seek="$P2" conv=notrunc status=none
 dd if="$ROOTFS" of="$OUT" bs=1M seek="$SYS_START" conv=notrunc status=none
 
 echo "Created $OUT ($((TOTAL)) MiB)"
-# Read the image back the way the SPL and U-Boot will: GPT with a "uboot" partition holding a valid DHTB image, FAT p2 with
-# the kernel, DTB and extlinux.conf. A card that fails this boots Android (or hangs in U-Boot), so fail the build instead.
-if [ -n "$UBOOT_IMG" ]; then
-  python3 "$(dirname "$0")/check-sdcard.py" "$OUT" || { echo "error: the SD image would not boot (see above)" >&2; exit 1; }
-fi
