@@ -2,6 +2,7 @@ config BR2_PACKAGE_GALLIUM
 	bool "gallium"
 	select BR2_PACKAGE_SDL2
 	select BR2_PACKAGE_ALSA_LIB
+	select BR2_PACKAGE_ZLIB
 	help
 	  Gallium Loader: a small libretro core loader (SDL2 video/audio,
 	  evdev input), the alternative to RetroArch in Configuration >

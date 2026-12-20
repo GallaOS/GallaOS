@@ -251,10 +251,15 @@ while :; do
 			case "$rsz" in ''|*[!0-9]*) ;; *) [ "$rsz" -le 33554432 ] && prefetch "$rom" ;; esac
 		fi
 		# Configuration > Emulators > Core loader. "gallium" runs the core in Gallium, GallaOS' own small libretro loader (no
-		# RetroArch, no menu, no side-menu overlay); the choice is a one-word file on the card. Gallium exits 3 when it cannot
+		# RetroArch); it gets the same side menu as RetroArch (galla-gamemenu: overlay screens + the stdin command FIFO).
+		# The choice is a one-word file on the card. Gallium exits 3 when it cannot
 		# run this core or content (GL-rendered cores, zipped content): that launch carries on to RetroArch below.
 		if [ "$sys" != "retroarch" ] && [ -x /usr/bin/gallium ] && [ "$(cat /mnt/ROMS/galla/loader 2>/dev/null)" = "gallium" ]; then
-			rm -f /run/galla/gamemenu/gamemenu.cfg /run/galla/gamemenu/.key
+			# side menu: the same overlay screens RetroArch loads (cached per game, colour scheme and animation setting); if the
+			# render fails there is no cfg, and galla-gamemenu never opens a menu it could not show
+			gtitle="${rom##*/}"; gtitle="${gtitle%.*}"
+			/usr/bin/galla-gamemenu --render /run/galla/gamemenu "$gtitle" 2>/run/galla/gamemenu-render.log || rm -f /run/galla/gamemenu/gamemenu.cfg /run/galla/gamemenu/.key
+			rm -f /run/galla/ra.cmd; mkfifo /run/galla/ra.cmd      # galla-gamemenu's commands arrive on Gallium's stdin
 			# the sound card RetroArch gets (galla-audio-prep runs once per boot), handed to SDL's ALSA driver
 			if [ -s /run/galla/audio.dev ]; then
 				adev="$(cat /run/galla/audio.dev)"
@@ -264,9 +269,10 @@ while :; do
 			fi
 			perf_on
 			env SDL_VIDEODRIVER=kmsdrm SDL_AUDIODRIVER=alsa AUDIODEV="${adev:-default}" XDG_RUNTIME_DIR=/run/galla \
-				$NICE /usr/bin/gallium "$core" "$rom" >/run/galla/gallium.log 2>&1 &
+				$NICE /usr/bin/gallium "$core" "$rom" >/run/galla/gallium.log 2>&1 <>/run/galla/ra.cmd &
 			rl=$!
 			wait "$rl" 2>/dev/null; rlrc=$?
+			rm -f /run/galla/ra.cmd
 			perf_off
 			if [ "$rlrc" != 3 ]; then
 				cp /run/galla/gallium.log /mnt/ROMS/logs/gallium-last.log 2>/dev/null

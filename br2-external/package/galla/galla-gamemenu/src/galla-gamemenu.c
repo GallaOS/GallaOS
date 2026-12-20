@@ -1,7 +1,7 @@
 /*
  * galla-gamemenu: the in-game side menu.
  *
- * While RetroArch runs, a quick tap of the pad's Menu button (BTN_MODE) pauses the game and shows a menu on the
+ * While RetroArch (or Gallium, GallaOS' own loader) runs, a quick tap of the pad's Menu button (BTN_MODE) pauses the game and shows a menu on the
  * left edge of the screen: Resume / Restart / Shader / Quit. D-pad Up/Down moves, A (or Start) picks, B (or Menu again) resumes.
  * Holding Menu together with another button is untouched: those are RetroArch's hotkeys (Menu+Start exit, ...).
  *
@@ -52,6 +52,7 @@
 
 #define FIFO      "/run/galla/ra.cmd"
 #define RA_LOG    "/run/galla/retroarch.log"
+#define GALLIUM_LOG "/run/galla/gallium.log"   /* Gallium reads the same commands on its stdin and draws the same overlay screens */
 #define MAXPADS   4
 #define CMD_MIN_US 20000  /* let RetroArch enter its stdin command reader before checking the FIFO */
 #define CMD_DRAIN_MS 350  /* never let a slow/frozen core stall the input daemon for seconds */
@@ -649,7 +650,7 @@ static long now_ms(void)
 	return t.tv_sec * 1000L + t.tv_nsec / 1000000L;
 }
 
-static int is_retroarch(int pid)
+static int proc_is(int pid, const char *name)
 {
 	char path[64], comm[32] = "";
 	FILE *f;
@@ -658,8 +659,11 @@ static int is_retroarch(int pid)
 	if (!(f = fopen(path, "r"))) return 0;
 	if (!fgets(comm, sizeof(comm), f)) comm[0] = 0;
 	fclose(f);
-	return !strncmp(comm, "retroarch", 9);
+	return !strncmp(comm, name, strlen(name));
 }
+
+/* the game process we drive: RetroArch or Gallium (both take the same stdin commands and overlay cfg) */
+static int is_retroarch(int pid) { return proc_is(pid, "retroarch") || proc_is(pid, "gallium"); }
 
 /* The running RetroArch, 0 if none. Called on every key press, so: a found pid is only re-checked with one small read, and
  * a full scan of /proc happens at most once a second while there is no game. */
@@ -687,7 +691,8 @@ static int ra_pid(void)
 	return cached;
 }
 
-/* Video (and with it the overlay) is up once the log shows the renderer: galla-session uses the same marker. */
+/* Video (and with it the overlay) is up once the log shows the renderer: galla-session uses the same marker. Gallium prints its
+ * start-up line (which names the video path) once its window and audio are up. */
 static int ra_ready(int pid)
 {
 	static int ready_pid;
@@ -695,9 +700,11 @@ static int ra_ready(int pid)
 	FILE *f;
 	int ok = 0;
 
+	int gal = proc_is(pid, "gallium");
+
 	if (ready_pid == pid) return 1;
-	if (!(f = fopen(RA_LOG, "r"))) return 0;
-	while (!ok && fgets(line, sizeof(line), f)) ok = strstr(line, "Renderer:") != NULL;
+	if (!(f = fopen(gal ? GALLIUM_LOG : RA_LOG, "r"))) return 0;
+	while (!ok && fgets(line, sizeof(line), f)) ok = strstr(line, gal ? "video: " : "Renderer:") != NULL;
 	fclose(f);
 	if (ok) ready_pid = pid;
 	return ok;

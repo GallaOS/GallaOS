@@ -4,5 +4,5 @@ config BR2_PACKAGE_GALLA_GAMEMENU
 	help
 	  In-game side menu. Tap the pad's Menu button during a game to pause
 	  and open a panel on the left (Resume / Restart / Quit), drawn with Xenon's own widgets and color scheme. Drives
-	  RetroArch through its stdin command FIFO and renders the panel as an
+	  RetroArch or Gallium through the stdin command FIFO and renders the panel as an
 	  image overlay at game start from a built-in item table (no shipped PNGs).
