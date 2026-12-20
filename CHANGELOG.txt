@@ -1,5 +1,6 @@
 # Beta 0.10 Changelog
 
+Build: fix galla-coreinst Kconfig
 PPSSPP: add PSP support using PPSSPP core
 MAME: add MAME core options
 Docs: fix CI build instructions, builds are manual-only
