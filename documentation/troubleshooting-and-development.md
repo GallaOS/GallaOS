@@ -11,6 +11,17 @@ After every game, `ROMS:/galla/retroarch-last.log` holds the DRM nodes, GPU/disp
 
 Other per-device files in `ROMS:/galla/`: `env.sh`, `retroarch-user.cfg` (e.g. `input_joypad_driver = "sdl2"`), `serialpad.conf`, `asound.state`.
 
+## Boots Android instead of GallaOS
+
+The custom SPL boots the card only when it finds a GPT partition named exactly `uboot` on it (it checks the GPT signature and the partition name, nothing else); in every other case it silently boots the eMMC, which is stock Android. So Android means "the SPL did not take the card", not a kernel problem. Check, in this order:
+
+1. **The card's layout.** With the card in a PC reader run `python3 scripts/check-sdcard.py /dev/sdX` (or the `.img` file). It reads the card the way the SPL does and says what is wrong: no GPT (card written as MBR/exFAT, or not written with the whole `galla-sdcard.img`), no partition named `uboot` (a build made with `ALLOW_NO_UBOOT=1`, or only `update.tar`/`rootfs.squashfs` copied to a card), a `uboot` partition that is empty or not a DHTB image, or a U-Boot whose SHA-256 does not match (a bad write or reader). `make-sdcard.sh` runs the same check on every image it builds.
+2. **The skip buttons.** An SPL built with `CONFIG_SD_BOOT_SKIP_KEYS` skips the card and boots Android if TL and TR are held at power-on. Release both before pressing power.
+3. **The SPL.** Stock SPL never looks at the SD card. It has to be the open/custom SPL (flashed once to the eMMC `splloader`), for example beebono's or `thwonp/ums512_spl`. A card that passes step 1 and still boots Android on a device with that SPL points here, or at step 4.
+4. **The card failing to start.** The SPL shares the SD controller with the eMMC and falls back to Android if the card does not initialise. Try another (smaller, A1/A2, name-brand) card, reseat it, and use the same card in a reader to rule out a counterfeit or failing one.
+
+If the check passes and the device boots U-Boot but then hangs or shows a prompt instead, that is past the SPL: the cause is the kernel line or `extlinux.conf`, not Android.
+
 ## Input
 
 Inputs match RG OS on the RG Rotate. `galla-input-cfg` works out RetroArch's joypad button numbers at launch from the pad's real key bitmap (driver `linuxraw`, kernel joydev) and `galla-session` appends them to the config. It handles D-pads reported as `BTN_DPAD_*`, as a hat (`ABS_HAT0X/Y`) or as arrow keys.

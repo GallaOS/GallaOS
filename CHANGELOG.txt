@@ -1,5 +1,6 @@
 # Beta 0.10 Changelog
 
+Check: add check-sdcard.py and run it on every SD image build
 Update: make the tar listing check locale-independent
 Update: mark dev builds "-dev" so the updater offers the matching release
 Build: fix galla-coreinst Kconfig

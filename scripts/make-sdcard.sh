@@ -99,3 +99,8 @@ dd if="$tmp/boot.img" of="$OUT" bs=1M seek="$P2" conv=notrunc status=none
 dd if="$ROOTFS" of="$OUT" bs=1M seek="$SYS_START" conv=notrunc status=none
 
 echo "Created $OUT ($((TOTAL)) MiB)"
+# Read the image back the way the SPL and U-Boot will: GPT with a "uboot" partition holding a valid DHTB image, FAT p2 with
+# the kernel, DTB and extlinux.conf. A card that fails this boots Android (or hangs in U-Boot), so fail the build instead.
+if [ -n "$UBOOT_IMG" ]; then
+  python3 "$(dirname "$0")/check-sdcard.py" "$OUT" || { echo "error: the SD image would not boot (see above)" >&2; exit 1; }
+fi
