@@ -135,6 +135,10 @@ jobs:
       - name: Stamp release
         run: |
           # shown in the launcher and logged by the on-device updater: <version>-<date>-<commit>
+          # Development builds carry a "-dev" marker (0.10 -> 0.10-dev) so the on-device updater still offers the 0.10 release
+          # to them. The marked version is what the launcher shows, /etc/galla-version holds and update.tar's VERSION records.
+          GALLA_VERSION="${GALLA_VERSION%-dev}-dev"
+          echo "GALLA_VERSION=$GALLA_VERSION" >> "$GITHUB_ENV"
           echo "${GALLA_VERSION}-$(date -u +%Y%m%d)-${GITHUB_SHA::7}" | tee br2-external/board/rg-rotate/overlay/etc/galla-release
           printf '%s\n' "$GALLA_VERSION" > br2-external/board/rg-rotate/overlay/etc/galla-version
 

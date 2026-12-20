@@ -24,7 +24,8 @@ Usage: ./build.sh [--help]
 Build GallaOS natively on Linux or WSL (Ubuntu/Debian recommended).
 
 Environment overrides:
-  GALLA_VERSION       Release version (default: 0.4)
+  GALLA_VERSION       Version (default: 0.4); local builds are stamped "<version>-dev"
+  GALLA_RELEASE       Set to 1 to omit the "-dev" marker
   BUILDROOT_VERSION   Buildroot release (default: 2025.02.12)
   KERNEL_REPO         Linux kernel git repository
   KERNEL_REF          Kernel branch, tag, or commit (default: rg-rotate)
@@ -51,6 +52,9 @@ if ! [[ "$GALLA_VERSION" =~ ^[0-9]+(\.[0-9]+){1,3}(-[0-9A-Za-z.]+)?$ ]]; then
   echo "error: invalid GALLA_VERSION '$GALLA_VERSION' (example: 0.4 or 1.2.3-beta1)" >&2
   exit 2
 fi
+# Local builds are development builds: mark the version "-dev" so the on-device updater still offers the matching
+# release (0.10-dev is older than 0.10). Set GALLA_RELEASE=1 to build without the marker.
+if [[ "${GALLA_RELEASE:-0}" != 1 ]]; then GALLA_VERSION="${GALLA_VERSION%-dev}-dev"; fi
 if ! [[ "$BUILDROOT_VERSION" =~ ^[0-9]{4}\.[0-9]{2}(\.[0-9]+)?$ ]]; then
   echo "error: invalid BUILDROOT_VERSION '$BUILDROOT_VERSION'" >&2
   exit 2

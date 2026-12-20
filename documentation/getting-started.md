@@ -55,7 +55,7 @@ The stock SPL never boots from the SD card, so you need a custom SPL on the eMMC
 
 Every CI build publishes `update.tar` (`scripts/make-update.sh` makes it locally). It replaces the kernel (`Image`) and DTB on the `GALLA` partition and the OS image (`rootfs.squashfs`) on the `GALLASYS` partition. Two ways to apply it:
 
-- **Over Wi-Fi:** connect in **Configuration > Connectivity**, then pick **Configuration > Check for updates**. The launcher asks GitHub for the newest release (prereleases are included and marked) and offers it if it is newer than the running build. Accepting downloads `update.tar` to `ROMS:/update/`, checks that it holds the expected files, and reboots into the update. This is done by `/usr/bin/galla-update` (`check` / `install`).
+- **Over Wi-Fi:** connect in **Configuration > Connectivity**, then pick **Configuration > Check for updates**. The launcher asks GitHub for the newest release (prereleases are included and marked) and offers it if it is newer than the running build. Development builds (CI test builds and local `./build.sh` builds) are stamped `<version>-dev`, for example `0.10-dev`, and the launcher shows them as "(dev build)"; the updater treats them as older than the same release, so a `0.10-dev` build is offered the `0.10` release. Set `GALLA_RELEASE=1` to build locally without the marker. Accepting downloads `update.tar` to `ROMS:/update/`, checks that it holds the expected files, and reboots into the update. This is done by `/usr/bin/galla-update` (`check` / `install`).
 - **From a PC:** copy `update.tar` to `ROMS:/update/update.tar` and reboot.
 
 Either way, a progress bar shows under the logo on the next boot, then the device reboots itself.

@@ -12,17 +12,21 @@ status() { printf '%s\n' "$1" > "$STATUS"; }
 
 version_newer() {
     # Compare semantic versions without depending on sort -V (BusyBox builds).
+    # A trailing "-dev" marks a development build (e.g. 0.10-dev). It sorts just below the same version without the marker,
+    # so the release 0.10 is offered to a 0.10-dev build; a dev build is never offered as an update itself.
     awk -v a="$1" -v b="$2" 'function parse(v, n,p, i,k) {
         sub(/^v/, "", v); sub(/\+.*/, "", v);
+        dev=(v ~ /-dev$/); sub(/-dev$/, "", v);
         n=split(v,p,"-"); split(p[1], core, /\./);
         for(i=1;i<=4;i++) nums[i]=(i in core && core[i] ~ /^[0-9]+$/) ? core[i]+0 : 0;
         pre=(n>1 ? p[2] : ""); return n;
     }
     BEGIN {
-        parse(a); for(i=1;i<=4;i++) aa[i]=nums[i]; apre=pre;
-        parse(b); for(i=1;i<=4;i++) bb[i]=nums[i]; bpre=pre;
+        parse(a); for(i=1;i<=4;i++) aa[i]=nums[i]; apre=pre; adev=dev;
+        parse(b); for(i=1;i<=4;i++) bb[i]=nums[i]; bpre=pre; bdev=dev;
+        if(adev) exit 1;                  # never offer a development build
         for(i=1;i<=4;i++) if(bb[i]!=aa[i]) exit(aa[i]>bb[i]?0:1);
-        if(apre==bpre) exit 1;
+        if(apre==bpre) exit(bdev ? 0 : 1);   # same version: the release replaces an installed dev build
         if(apre=="" && bpre!="") exit 0;  # remote stable is newer than installed prerelease
         if(apre!="" && bpre=="") exit 1;  # remote prerelease is older than installed stable
         # compare prerelease tags like rc2 vs rc10 by name, then by trailing number (plain string compare says rc10 < rc2)
@@ -44,7 +48,7 @@ check_updates() {
         rm -f "$json"; status error; return 1
     fi
     # Include prereleases, skip drafts and releases without the updater asset.
-    if ! row=$(jq -r '[.[] | select(.draft == false) | select(any(.assets[]?; .name == "update.tar"))][0] |
+    if ! row=$(jq -r '[.[] | select(.draft == false) | select((.tag_name | test("-dev$")) | not) | select(any(.assets[]?; .name == "update.tar"))][0] |
         if . == null then empty else [.tag_name, (.name // ("GallaOS " + .tag_name)), (.prerelease|tostring), ([.assets[] | select(.name == "update.tar")][0].browser_download_url)] | @tsv end' "$json"); then
         rm -f "$json"; status error; return 1
     fi
